@@ -2,6 +2,12 @@ import { invoke } from "../../shared/tauri/invoke";
 import { loadLayout, queueSave } from "../../shared/persistence/store";
 import { formatTokens, sumLastDays } from "./aggregate";
 import {
+  buildChartDays,
+  mountUsageChart,
+  type ChartDay,
+  type UsageChartHandle,
+} from "./usage-chart";
+import {
   authoritativeResetText,
   claudeAuthoritativeCard,
   claudeCountdownText,
@@ -21,8 +27,8 @@ import {
 } from "./types";
 
 // The "usage" tab of the bottom panel. Plan-status cards on top (Claude,
-// Codex, Cursor), then window totals (today/7d/30d/all) and a per-day
-// breakdown.
+// Codex, Cursor), then a daily trend chart with a table view, then window
+// totals (today/7d/30d/all).
 // Data comes from the Rust `usage_summary` command; the plan-cards module
 // owns the two cards' DOM.
 
@@ -40,7 +46,7 @@ interface RenderContext {
   root: HTMLElement;
   plans: HTMLElement;
   summary: HTMLElement;
-  table: HTMLElement;
+  trend: TrendView;
   status: HTMLElement;
   refreshButton: HTMLButtonElement;
 }
@@ -86,7 +92,7 @@ export function mountUsagePanel(host: HTMLElement, opts: UsagePanelOptions): Usa
       ctx.status.textContent = `Failed to load usage: ${message}`;
       ctx.plans.replaceChildren();
       ctx.summary.replaceChildren();
-      ctx.table.replaceChildren();
+      ctx.trend.clear();
     } finally {
       loading = false;
       ctx.refreshButton.disabled = false;
@@ -141,6 +147,7 @@ export function mountUsagePanel(host: HTMLElement, opts: UsagePanelOptions): Usa
       if (disposed) return;
       disposed = true;
       stopCountdown();
+      ctx.trend.dispose();
       ctx.refreshButton.removeEventListener("click", onRefreshClick);
       host.replaceChildren();
     },
@@ -171,17 +178,16 @@ function buildLayout(host: HTMLElement): RenderContext {
   const summary = document.createElement("div");
   summary.className = "usage-summary";
 
-  const table = document.createElement("div");
-  table.className = "usage-table";
+  const trend = mountTrend();
 
   const status = document.createElement("div");
   status.className = "usage-status";
   status.textContent = "";
 
-  root.append(header, plans, summary, status, table);
+  root.append(header, plans, trend.element, summary, status);
   host.append(root);
 
-  return { root, plans, summary, table, status, refreshButton };
+  return { root, plans, summary, trend, status, refreshButton };
 }
 
 function renderReport(ctx: RenderContext, state: PanelState): void {
@@ -204,7 +210,7 @@ function renderReport(ctx: RenderContext, state: PanelState): void {
   ctx.plans.append(codexPlanCard(report));
   ctx.plans.append(cursorPlanCard(report));
   renderSummary(ctx.summary, report);
-  renderTable(ctx.table, report.daily);
+  ctx.trend.render(report);
   renderStatus(ctx.status, report);
 }
 
@@ -323,8 +329,144 @@ function tokensTitle(totals: TokenTotals): string {
   ].join(" · ");
 }
 
-function renderTable(host: HTMLElement, daily: readonly DailyBucket[]): void {
+interface TrendView {
+  element: HTMLElement;
+  render(report: UsageReport): void;
+  clear(): void;
+  dispose(): void;
+}
+
+type TrendRange = 14 | 30 | 90 | "all";
+type TrendMode = "chart" | "table";
+
+const TREND_RANGES: ReadonlyArray<readonly [TrendRange, string]> = [
+  [14, "14d"],
+  [30, "30d"],
+  [90, "90d"],
+  ["all", "All"],
+];
+
+function mountTrend(): TrendView {
+  const element = document.createElement("section");
+  element.className = "usage-trend";
+  const head = document.createElement("div");
+  head.className = "usage-trend-head";
+  const title = document.createElement("div");
+  title.className = "usage-trend-title";
+  title.textContent = "Daily tokens";
+  const body = document.createElement("div");
+  body.className = "usage-trend-body";
+  const chartHost = document.createElement("div");
+  const tableHost = document.createElement("div");
+  tableHost.className = "usage-table";
+  body.append(chartHost, tableHost);
+
+  let range: TrendRange = 30;
+  let mode: TrendMode = "chart";
+  let report: UsageReport | null = null;
+  let chart: UsageChartHandle | null = null;
+  let animateNext = true;
+
+  const rangeGroup = segmented("Range", TREND_RANGES, range, (value) => {
+    range = value;
+    animateNext = true;
+    paint();
+  });
+  const modeGroup = segmented<TrendMode>(
+    "View",
+    [
+      ["chart", "Chart"],
+      ["table", "Table"],
+    ],
+    mode,
+    (value) => {
+      mode = value;
+      animateNext = value === "chart";
+      paint();
+    },
+  );
+  const controls = document.createElement("div");
+  controls.className = "usage-trend-controls";
+  controls.append(rangeGroup, modeGroup);
+  head.append(title, controls);
+  element.append(head, body);
+
+  const paint = (): void => {
+    if (!report) return;
+    if (report.daily.length === 0) {
+      chartHost.hidden = true;
+      tableHost.hidden = false;
+      renderTable(tableHost, []);
+      return;
+    }
+    const days = buildChartDays(
+      report.daily,
+      range === "all" ? Number.POSITIVE_INFINITY : range,
+      report.nowSeconds * 1000,
+    );
+    chartHost.hidden = mode !== "chart";
+    tableHost.hidden = mode !== "table";
+    if (mode === "chart") {
+      chart ??= mountUsageChart(chartHost);
+      chart.update(days, animateNext);
+    } else {
+      renderTable(tableHost, days);
+    }
+    animateNext = false;
+  };
+
+  return {
+    element,
+    render(next) {
+      report = next;
+      animateNext = true;
+      paint();
+    },
+    clear() {
+      report = null;
+      chart?.dispose();
+      chart = null;
+      chartHost.replaceChildren();
+      tableHost.replaceChildren();
+    },
+    dispose() {
+      chart?.dispose();
+      chart = null;
+    },
+  };
+}
+
+function segmented<T extends string | number>(
+  label: string,
+  options: ReadonlyArray<readonly [T, string]>,
+  initial: T,
+  change: (value: T) => void,
+): HTMLElement {
+  const group = document.createElement("div");
+  group.className = "usage-segmented";
+  group.setAttribute("role", "group");
+  group.setAttribute("aria-label", label);
+  const buttons = options.map(([value, text]) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = text;
+    button.setAttribute("aria-pressed", String(value === initial));
+    button.addEventListener("click", () => {
+      for (const b of buttons) b.setAttribute("aria-pressed", String(b === button));
+      change(value);
+    });
+    return button;
+  });
+  group.append(...buttons);
+  return group;
+}
+
+function renderTable(host: HTMLElement, chartDays: readonly ChartDay[]): void {
   host.replaceChildren();
+  const daily: DailyBucket[] = chartDays
+    .filter((d) => d.values.claude.total + d.values.codex.total + d.values.cursor.total > 0)
+    .reverse()
+    .map((d) => ({ date: d.date, ...d.values }));
   if (daily.length === 0) {
     const empty = document.createElement("div");
     empty.className = "usage-empty";

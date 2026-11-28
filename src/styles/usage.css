@@ -416,3 +416,286 @@
   border: 1px dashed var(--border);
   border-radius: 8px;
 }
+
+/* Daily trend: line chart (default) or table, scoped by a range filter. */
+.usage-trend {
+  --chart-claude: #d97706;
+  --chart-codex: #10a37f;
+  --chart-cursor: #8b5cf6;
+  --chart-surface: var(--panel);
+  --chart-ink-2: color-mix(in srgb, var(--text) 62%, transparent);
+  --chart-grid: color-mix(in srgb, var(--text) 8%, transparent);
+  --chart-axis: color-mix(in srgb, var(--text) 22%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  padding: 12px 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.usage-trend-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.usage-trend-title {
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+.usage-trend-controls {
+  display: inline-flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.usage-segmented {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+}
+
+.usage-segmented button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 5px;
+  cursor: pointer;
+  opacity: 0.6;
+  transition:
+    background 120ms ease,
+    opacity 120ms ease;
+}
+
+.usage-segmented button:hover {
+  opacity: 0.9;
+}
+
+.usage-segmented button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  opacity: 1;
+  font-weight: 600;
+}
+
+.usage-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-radius: 6px;
+  outline: none;
+}
+
+.usage-chart:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #8aa1ff) 60%, transparent);
+}
+
+.usage-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: 11px;
+  color: var(--chart-ink-2);
+}
+
+.usage-chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.usage-chart-legend-item strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.usage-chart-legend-empty {
+  opacity: 0.5;
+}
+
+.usage-chart-legend-key,
+.usage-chart-tooltip-key {
+  width: 12px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--series, var(--chart-axis));
+  flex: 0 0 auto;
+}
+
+.usage-chart-frame {
+  position: relative;
+  min-width: 0;
+}
+
+.usage-chart-frame svg {
+  display: block;
+  overflow: visible;
+}
+
+.usage-chart-claude {
+  --series: var(--chart-claude);
+}
+
+.usage-chart-codex {
+  --series: var(--chart-codex);
+}
+
+.usage-chart-cursor {
+  --series: var(--chart-cursor);
+}
+
+.usage-chart-stop {
+  stop-color: var(--series);
+}
+
+.usage-chart-gridline {
+  stroke: var(--chart-grid);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.usage-chart-baseline {
+  stroke: var(--chart-axis);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.usage-chart-ytick,
+.usage-chart-xtick,
+.usage-chart-end-label {
+  fill: var(--chart-ink-2);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-chart-ytick {
+  text-anchor: end;
+  dominant-baseline: middle;
+}
+
+.usage-chart-end-label {
+  fill: var(--text);
+  dominant-baseline: middle;
+  font-size: 11px;
+}
+
+.usage-chart-line {
+  fill: none;
+  stroke: var(--series);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.usage-chart-key {
+  stroke: var(--series);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.usage-chart-dot {
+  fill: var(--series);
+  stroke: var(--chart-surface);
+  stroke-width: 2;
+}
+
+.usage-chart-crosshair {
+  stroke: var(--chart-axis);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  shape-rendering: crispEdges;
+}
+
+.usage-chart-animate .usage-chart-line {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: usage-chart-draw 700ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.usage-chart-animate .usage-chart-area,
+.usage-chart-animate .usage-chart-end-labels {
+  opacity: 0;
+  animation: usage-chart-fade 500ms ease-out 250ms forwards;
+}
+
+@keyframes usage-chart-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes usage-chart-fade {
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .usage-chart-animate .usage-chart-line,
+  .usage-chart-animate .usage-chart-area,
+  .usage-chart-animate .usage-chart-end-labels {
+    animation: none;
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+.usage-chart-tooltip {
+  position: absolute;
+  pointer-events: none;
+  min-width: 150px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  z-index: 1;
+}
+
+.usage-chart-tooltip-date {
+  color: var(--chart-ink-2);
+  margin-bottom: 2px;
+}
+
+.usage-chart-tooltip-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.usage-chart-tooltip-row strong {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  min-width: 44px;
+}
+
+.usage-chart-tooltip-name {
+  color: var(--chart-ink-2);
+}
+
+.usage-chart-tooltip-total {
+  margin-top: 2px;
+  padding-top: 5px;
+  border-top: 1px solid var(--border);
+}
+
+.usage-chart-tooltip-total .usage-chart-tooltip-key {
+  background: transparent;
+}
