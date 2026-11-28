@@ -99,6 +99,45 @@
   color: var(--text);
 }
 
+/* Grid | Tabs: how this project's terminals are laid out. */
+.project-toolbar-view {
+  display: inline-flex;
+  flex: 0 0 auto;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+}
+
+.project-pane-toolbar .project-toolbar-view-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #8a8f99;
+  font-size: 12px;
+}
+
+.project-pane-toolbar .project-toolbar-view-option:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+}
+
+.project-pane-toolbar .project-toolbar-view-option[aria-pressed="true"] {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.project-toolbar-view-option svg {
+  flex: none;
+  display: block;
+}
+
 .project-toolbar-spacer {
   flex: 1 1 auto;
 }

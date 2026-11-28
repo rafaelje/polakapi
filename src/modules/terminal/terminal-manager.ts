@@ -1,4 +1,4 @@
-import type { LayoutTemplate, ProjectId } from "../workspaces/state/types";
+import type { LayoutTemplate, ProjectId, TerminalView } from "../workspaces/state/types";
 import { replacePaneSlot } from "./terminal-pane-replacement";
 import {
   ManagerLifecycle,
@@ -37,7 +37,7 @@ import {
   type BellNotificationHandle,
   type NotificationContext,
 } from "./terminal-notifications";
-import { layoutTerminalSplits } from "./terminal-split-layout";
+import { TerminalViewRenderer } from "./terminal-view";
 import { type PaneAddOptions, type PaneSnapshots, type TerminalSpec } from "./types";
 import { stringifyError } from "../../shared/errors";
 
@@ -50,6 +50,7 @@ export interface TerminalManagerOptions {
   layout?: TerminalLayoutNode;
   /** Default CLI id for new panes; undefined falls back to "shell". */
   activeCliId?: string;
+  view?: TerminalView;
   /** Optional. When omitted, panes do not register bell notifications. */
   notificationContext?: NotificationContext;
   /** A pane's header was dropped outside the window, at these screen coordinates. */
@@ -83,6 +84,8 @@ export class TerminalManager {
   private readonly dockingHandles = new Map<string, TerminalDockingHandle>();
   private readonly respawning = new Set<string>();
   private activeCliId: string;
+  /** Grid or tabs drawing of the panes; `views.setView` switches between them. */
+  readonly views: TerminalViewRenderer;
   private readonly lifecycle = new ManagerLifecycle();
   freeze(): Promise<boolean> {
     return this.lifecycle.freeze();
@@ -109,6 +112,7 @@ export class TerminalManager {
     const grid = document.createElement("div");
     grid.className = "terminal-grid";
     this.grid = grid;
+    this.views = new TerminalViewRenderer(this, this.panes, opts.view);
   }
 
   setNotificationContext(ctx: NotificationContext | null): void {
@@ -249,7 +253,7 @@ export class TerminalManager {
 
     if (!opts?.silent) {
       this.setFocus(ptyId);
-      this.relayout();
+      this.views.render();
       this.emitAll();
     }
 
@@ -397,7 +401,7 @@ export class TerminalManager {
           this.setFocus(id);
         },
       );
-      this.relayout();
+      this.views.render();
       this.emitAll();
       return newId;
     } finally {
@@ -437,7 +441,7 @@ export class TerminalManager {
     }
     await pane.dispose(opts);
     if (!opts?.silent) {
-      this.relayout();
+      this.views.render();
       if (wasLive) this.emitCount();
       this.emitSpecs();
       this.emitLayout();
@@ -475,6 +479,7 @@ export class TerminalManager {
     for (const [id, pane] of this.panes) {
       pane.el.classList.toggle("focused", id === ptyId);
     }
+    this.views.focusChanged(ptyId);
     if (focusTerm) this.panes.get(ptyId)?.focus();
   }
 
@@ -550,7 +555,7 @@ export class TerminalManager {
       : createDefaultTerminalLayout(this.order);
     this.initialLayout = null;
     this.syncOrderToLayout();
-    this.relayout();
+    this.views.render();
     this.emitSpecs();
     this.emitLayout();
   }
@@ -572,15 +577,8 @@ export class TerminalManager {
     this.layout = repairTerminalLayout(template.layout, this.order, idMap);
     this.syncOrderToLayout();
     if (!this.focusedId && this.order.length > 0) this.setFocus(this.order[0]);
-    this.relayout();
+    this.views.render();
     this.emitAll();
-  }
-
-  private relayout(): void {
-    layoutTerminalSplits(this.grid, this.layout, this.panes, {
-      refit: () => this.refit(),
-      onRatioChange: (path, ratio) => this.updateSplitRatio(path, ratio),
-    });
   }
 
   dock(sourceId: string, targetId: string, position: TerminalDockPosition): void {
@@ -591,7 +589,7 @@ export class TerminalManager {
     this.applyLayout(dockTerminalPaneAtRoot(this.layout, sourceId, position));
   }
 
-  private updateSplitRatio(path: TerminalLayoutPath, ratio: number): void {
+  updateSplitRatio(path: TerminalLayoutPath, ratio: number): void {
     this.applyLayout(updateTerminalSplitRatio(this.layout, path, ratio));
   }
 
@@ -599,7 +597,7 @@ export class TerminalManager {
     if (this.lifecycle.disposed || this.lifecycle.frozen || next === this.layout) return;
     this.layout = next;
     this.syncOrderToLayout();
-    if (rerender) this.relayout();
+    if (rerender) this.views.render();
     this.emitLayout();
   }
 
@@ -623,6 +621,7 @@ export class TerminalManager {
   }
 
   private emitSpecs(): void {
+    this.views.refresh();
     if (this.suppressPersistenceEvents) return;
     this.emit({
       type: "spec-changed",

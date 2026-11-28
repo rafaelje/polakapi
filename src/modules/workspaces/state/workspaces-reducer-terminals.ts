@@ -1,6 +1,12 @@
 import { terminalLayoutsEqual } from "../../terminal/terminal-layout";
 import { equalStringArrays } from "../../terminal/terminal-spec-utils";
-import type { ProjectId, TerminalLayoutNode, TerminalSpec, WorkspacesState } from "./types";
+import type {
+  ProjectId,
+  TerminalLayoutNode,
+  TerminalSpec,
+  TerminalView,
+  WorkspacesState,
+} from "./types";
 import { mapProjectInWorkspace, mapWorkspaces } from "./workspaces-reducer-helpers";
 
 // ---------------------------------------------------------------------------
@@ -96,6 +102,20 @@ export function setProjectActiveCli(
   return mapWorkspaces(state, (w) =>
     mapProjectInWorkspace(w, projectId, (p) =>
       p.activeCliId === normalized ? p : { ...p, activeCliId: normalized },
+    ),
+  );
+}
+
+/** Grid is the default, so it clears the field instead of storing it. */
+export function setProjectTerminalView(
+  state: WorkspacesState,
+  projectId: ProjectId,
+  view: TerminalView,
+): WorkspacesState {
+  const normalized = view === "tabs" ? "tabs" : undefined;
+  return mapWorkspaces(state, (w) =>
+    mapProjectInWorkspace(w, projectId, (p) =>
+      p.terminalView === normalized ? p : { ...p, terminalView: normalized },
     ),
   );
 }

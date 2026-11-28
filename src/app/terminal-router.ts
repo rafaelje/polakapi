@@ -1,3 +1,4 @@
+import type { TerminalSummaryLookup } from "../modules/terminal/terminal-view";
 import {
   TerminalManager,
   type NotificationContext,
@@ -56,6 +57,7 @@ export class TerminalRouter {
   private activeHost: HTMLElement | null = null;
   private mountToken = 0;
   private notificationContext: NotificationContext | null = null;
+  private tabSummaries: TerminalSummaryLookup | null = null;
   private readonly activity: ProjectActivityTracker;
   /** Live panes in other windows, by window id, so project counts stay whole. */
   private readonly external = new Map<string, { projectId: ProjectId; count: number }>();
@@ -90,6 +92,12 @@ export class TerminalRouter {
     for (const manager of this.managers.values()) manager.setNotificationContext(ctx);
   }
 
+  /** Late-bound like the notification context: tab labels read these summaries. */
+  setTabSummaries(lookup: TerminalSummaryLookup | null): void {
+    this.tabSummaries = lookup;
+    for (const manager of this.managers.values()) manager.views.setSummaryLookup(lookup);
+  }
+
   /** Called when a pane header is dropped outside the main window. */
   setTearOffHandler(
     handler: ((projectId: ProjectId, ptyId: string, x: number, y: number) => void) | null,
@@ -106,10 +114,12 @@ export class TerminalRouter {
       defaultCwd: project.path,
       layout: project.terminalLayout,
       activeCliId: project.activeCliId,
+      view: project.terminalView ?? "grid",
       notificationContext: this.notificationContext ?? undefined,
       onTearOff: (ptyId, x, y) => this.tearOffHandler?.(project.id, ptyId, x, y),
     });
     this.managers.set(project.id, manager);
+    if (this.tabSummaries) manager.views.setSummaryLookup(this.tabSummaries);
     const unsubscribe = manager.on((event) => this.onManagerEvent(event));
     this.unsubscribes.set(project.id, unsubscribe);
     this.emitCounts();

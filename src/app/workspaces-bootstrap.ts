@@ -285,6 +285,12 @@ export async function bootstrapWorkspaces(
         router.getById(active.id)?.setActiveCli(cliId);
         controller.setProjectActiveCli(active.id, cliId);
       },
+      onSetTerminalView: (view) => {
+        const active = controller.getActiveProject();
+        if (!active) return;
+        router.getById(active.id)?.views.setView(view);
+        controller.setProjectTerminalView(active.id, view);
+      },
     },
   });
   const breadcrumb = mountBreadcrumb({ host: elements.breadcrumbHost });
@@ -317,6 +323,7 @@ export async function bootstrapWorkspaces(
     const manager = router.getOrCreate(project);
     router.mount(project.id, elements.gridEl);
     projectPane.setActiveCli(manager.getActiveCli());
+    projectPane.setTerminalView(manager.views.view);
     if (!restored.has(project.id)) {
       restored.add(project.id);
       const specs = project.terminals ?? [];
