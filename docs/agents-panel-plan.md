@@ -1,7 +1,7 @@
 # /agents — Feature Plan
 
-A fourth button in the agents flow sidebar (`index.html`, next to `/prompts`
-and `/adversarial review`) that opens an **in-app modal** with a
+A fourth button in the agents flow sidebar (`index.html`, next to `/prompts`)
+that opens an **in-app modal** with a
 library of reusable agents (e.g. "frontend reviewer", "pest test reviewer").
 Each agent bundles one or more markdown files of instructions. Clicking an
 agent **inserts its content into the currently selected terminal pane** —
@@ -13,8 +13,8 @@ agents.
 
 Decisions already made:
 
-- **Modal, not window.** `/prompts` and `/adversarial review` open
-  dedicated `WebviewWindow`s, but `/agents` must know *which terminal pane is
+- **Modal, not window.** `/prompts` opens a dedicated `WebviewWindow`,
+  but `/agents` must know *which terminal pane is
   focused in the main window* at click time. A separate window loses that
   context (and OS focus). The right precedent is the command palette
   (`src/modules/workspaces/command-palette/`): an overlay inside the main

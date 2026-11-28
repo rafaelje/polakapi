@@ -399,9 +399,8 @@ Per your requirement, two tiers with an explicit promotion step.
 Deleted when the pane closes and on app start for dead sessions.
 
 **Tier 2 — durable, inside the project.**
-`<project>/.polakapi/ctx/<session>/`, following the `.adversarial/`
-precedent (`adv_review.rs:68`) and reusing `write_atomic` with the same
-path-component guards.
+`<project>/.polakapi/ctx/<session>/`, with the same path-component guards
+used elsewhere when writing project-scoped data.
 
 Promotion triggers, all configurable:
 
@@ -414,8 +413,7 @@ Promotion copies the artifacts and re-points the store; it never moves data out
 of the project once promoted.
 
 **Git ignoring.** The app has never touched a user's `.gitignore` — grepping the
-sources returns zero hits, and `docs/adversarial-review-plan.md:316` records
-that as a deliberate non-decision. Rather than break that, write the directory
+sources returns zero hits. Rather than break that, write the directory
 so that it ignores itself:
 
 ```

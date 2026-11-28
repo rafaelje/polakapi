@@ -23,7 +23,6 @@ const ctx = {
     }),
   }),
   router: {},
-  adversarial: {},
 } as unknown as ToolContext;
 
 const runTool = commandTools.find((tool) => tool.name === "polakapi_run_command")!;

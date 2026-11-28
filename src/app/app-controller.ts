@@ -27,7 +27,6 @@ import {
   mountCommandPalette,
   type CommandPaletteHandle,
 } from "../modules/workspaces/command-palette/command-palette";
-import { AdversarialRunner } from "../modules/app-agent/adversarial-runner";
 import { mountControlBridge, type ControlBridgeHandle } from "../modules/app-agent/control-bridge";
 import { createToolRegistry } from "../modules/app-agent/tools/registry";
 import {
@@ -47,10 +46,6 @@ import {
   mountSessionsButton,
   type SessionsButtonHandle,
 } from "../modules/agents-flow/sessions-window";
-import {
-  mountAdversarialButton,
-  type AdversarialButtonHandle,
-} from "../modules/agents-flow/adversarial-window";
 import {
   mountCodeReviewButton,
   type CodeReviewButtonHandle,
@@ -103,7 +98,6 @@ export class AppController {
   private usageToolbar: UsageToolbarHandle | null = null;
   private updateIndicator: UpdateIndicatorHandle | null = null;
   private sessionsButton: SessionsButtonHandle | null = null;
-  private adversarialButton: AdversarialButtonHandle | null = null;
   private agentsButton: AgentsButtonHandle | null = null;
   private agentsController: AgentsController | null = null;
   private skillsButton: SkillsButtonHandle | null = null;
@@ -178,7 +172,6 @@ export class AppController {
     }
     await this.wireSessionResume();
     this.sessionsButton = mountSessionsButton();
-    this.adversarialButton = mountAdversarialButton();
     // Eager boot — same pattern as workspaces — so the first
     // /agents open never flashes an empty list while agents.json loads.
     this.agentsController = await createAgentsController();
@@ -242,7 +235,6 @@ export class AppController {
       createToolRegistry({
         getController: () => this.workspaces?.controller ?? null,
         router: this.router,
-        adversarial: new AdversarialRunner(),
       }),
       {
         "permission.respond": (params) => {
@@ -313,9 +305,6 @@ export class AppController {
 
     this.sessionsButton?.dispose();
     this.sessionsButton = null;
-
-    this.adversarialButton?.dispose();
-    this.adversarialButton = null;
 
     this.agentsButton?.dispose();
     this.agentsButton = null;

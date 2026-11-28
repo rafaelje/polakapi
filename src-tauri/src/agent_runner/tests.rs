@@ -2,7 +2,6 @@ use super::parsers::{
     extract_codex_error, parse_claude_json, parse_codex_jsonl, parse_cursor_json,
     parse_opencode_stream,
 };
-use super::scope::{is_allowed_run_dir_root, normalize_effort, validate_invocation_scope};
 
 #[test]
 fn parses_claude_full_payload() {
@@ -127,72 +126,6 @@ fn opencode_assistant_with_content_parts() {
 fn opencode_non_jsonl_fallbacks_to_plain_text() {
     let parsed = parse_opencode_stream("just plain text\n").unwrap();
     assert_eq!(parsed.text, "just plain text");
-}
-
-#[test]
-fn invocation_scope_accepts_adversarial_root() {
-    let tmp = tempfile::tempdir().unwrap();
-    let run_prompts = tmp.path().join(".adversarial/runs/run-x/prompts");
-    std::fs::create_dir_all(&run_prompts).unwrap();
-    let prompt = run_prompts.join("adversarial-critic.md");
-    std::fs::write(&prompt, "prompt").unwrap();
-
-    let scope = validate_invocation_scope(
-        tmp.path().to_str().unwrap(),
-        "run-x",
-        ".adversarial",
-        Some(prompt.to_str().unwrap()),
-    )
-    .unwrap();
-
-    assert_eq!(scope.cwd, tmp.path().canonicalize().unwrap());
-    assert!(scope.system_prompt_path.is_some());
-}
-
-#[test]
-fn invocation_scope_rejects_prompt_outside_run() {
-    let tmp = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(tmp.path().join(".adversarial/runs/run-1/prompts")).unwrap();
-    let prompt = tmp.path().join("adversarial-critic.md");
-    std::fs::write(&prompt, "prompt").unwrap();
-
-    let err = validate_invocation_scope(
-        tmp.path().to_str().unwrap(),
-        "run-1",
-        ".adversarial",
-        Some(prompt.to_str().unwrap()),
-    )
-    .unwrap_err();
-
-    assert!(err.contains("run prompts directory"));
-}
-
-#[test]
-fn invocation_scope_rejects_unsafe_run_id() {
-    let tmp = tempfile::tempdir().unwrap();
-    let err = validate_invocation_scope(tmp.path().to_str().unwrap(), "../x", ".adversarial", None)
-        .unwrap_err();
-    assert!(err.contains("invalid run_id"));
-}
-
-#[test]
-fn allowed_run_dir_roots() {
-    assert!(is_allowed_run_dir_root(".adversarial"));
-    assert!(!is_allowed_run_dir_root(".loop"));
-    assert!(!is_allowed_run_dir_root(".."));
-    assert!(!is_allowed_run_dir_root("/etc"));
-    assert!(!is_allowed_run_dir_root("adversarial"));
-}
-
-#[test]
-fn normalizes_effort_values() {
-    assert_eq!(normalize_effort(Some("high")).as_deref(), Some("high"));
-    assert_eq!(normalize_effort(Some("HIGH")).as_deref(), Some("high"));
-    assert_eq!(normalize_effort(Some("xhigh")).as_deref(), Some("xhigh"));
-    assert_eq!(normalize_effort(Some("default")), None);
-    assert_eq!(normalize_effort(Some("")), None);
-    assert_eq!(normalize_effort(Some("nonsense")), None);
-    assert_eq!(normalize_effort(None), None);
 }
 
 #[test]

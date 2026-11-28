@@ -1,7 +1,6 @@
 // Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod adv_review;
 mod agent_context;
 mod agent_models;
 mod agent_runner;
@@ -48,15 +47,10 @@ use crate::open::ShellRegistry;
 
 use crate::awake::{keep_awake_set, AwakeState};
 
-use crate::adv_review::{
-    adv_create_run, adv_ensure_run_prompt, adv_read_run_file, adv_read_run_prompt,
-    adv_read_state_file, adv_write_run_file, adv_write_run_prompt, adv_write_state_file,
-};
 use crate::agent_context::{
     agent_context_detail, agent_context_entry, agent_context_list, agent_context_search,
 };
 use crate::agent_models::agent_cli_models;
-use crate::agent_runner::{run_agent_oneshot, validate_cli_model};
 use crate::agent_sessions::agent_list_sessions;
 use crate::agent_window::{
     agent_window_close, agent_window_focus, agent_window_open, agent_window_state, AgentWindow,
@@ -90,7 +84,6 @@ use crate::db::{
     prompt_list_sessions, prompt_search,
 };
 use crate::git_clone::git_clone_repo;
-use crate::git_review::{git_branch_diff, git_detect_base_ref};
 use crate::git_worktree::git_create_worktree;
 use crate::memory::pty_memory_stats;
 use crate::memory_review::{memory_delete, memory_list, memory_read, memory_write};
@@ -334,16 +327,12 @@ pub fn run() {
             open_file_in_editor,
             open_url,
             open_local_path,
-            run_agent_oneshot,
-            validate_cli_model,
             prompt_list_sessions,
             prompt_list_by_session,
             prompt_get,
             prompt_search,
             prompt_delete_sessions,
             prompt_install_hooks,
-            git_detect_base_ref,
-            git_branch_diff,
             git_create_worktree,
             git_clone_repo,
             code_review_changes,
@@ -362,14 +351,6 @@ pub fn run() {
             code_review_prepare_review,
             code_review_processes,
             code_review_read_report,
-            adv_create_run,
-            adv_read_run_file,
-            adv_write_run_file,
-            adv_read_state_file,
-            adv_write_state_file,
-            adv_ensure_run_prompt,
-            adv_read_run_prompt,
-            adv_write_run_prompt,
             memory_list,
             memory_read,
             memory_write,
