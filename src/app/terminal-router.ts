@@ -98,6 +98,11 @@ export class TerminalRouter {
     for (const manager of this.managers.values()) manager.views.setSummaryLookup(lookup);
   }
 
+  /** What a terminal is doing, as its tab label reads; null when unknown. */
+  summaryFor(ptyId: string): string | null {
+    return this.tabSummaries?.(ptyId) ?? null;
+  }
+
   /** Called when a pane header is dropped outside the main window. */
   setTearOffHandler(
     handler: ((projectId: ProjectId, ptyId: string, x: number, y: number) => void) | null,

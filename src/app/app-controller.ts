@@ -75,6 +75,7 @@ import { flushSaveWorkspaces } from "../shared/persistence/workspaces-store";
 import { findProject } from "../modules/workspaces/state/workspaces-reducer";
 import { bootstrapWorkspaces, type WorkspacesBootstrapHandle } from "./workspaces-bootstrap";
 import { wireWindowLifecycle } from "./lifecycle";
+import { memoryTabOptions } from "./memory-tab";
 import { wireQuitConfirm } from "./quit-confirm";
 import { TerminalRouter } from "./terminal-router";
 import { splitFocusedTerminal } from "../modules/terminal/terminal-splits";
@@ -161,6 +162,11 @@ export class AppController {
       onTabChange: (tab) => queueSave({ activeBottomTab: tab }),
       initialAgentCli: layout.agentCli,
       onAgentCliChange: (cli) => queueSave({ agentCli: cli }),
+      memory: memoryTabOptions({
+        router: this.router,
+        getController: () => this.workspaces?.controller ?? null,
+        getLimits: () => ({ limitMb: this.memoryLimitMb, idleMinutes: this.idleSuspendMinutes }),
+      }),
     });
     const usageHost = document.getElementById("usage-indicators");
     if (usageHost) {

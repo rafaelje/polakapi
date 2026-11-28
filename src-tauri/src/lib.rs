@@ -86,7 +86,7 @@ use crate::db::{
 };
 use crate::git_clone::git_clone_repo;
 use crate::git_worktree::git_create_worktree;
-use crate::memory::pty_memory_stats;
+use crate::memory::{memory_report, pty_memory_stats};
 use crate::memory_review::{memory_delete, memory_list, memory_read, memory_write};
 use crate::paste_image::save_pasted_image;
 use crate::project_windows::{
@@ -316,6 +316,7 @@ pub fn run() {
             project_window_close,
             project_window_ready,
             pty_memory_stats,
+            memory_report,
             pty_running_commands,
             pty_cwds,
             save_pasted_image,

@@ -14,9 +14,11 @@ use crate::shell_integration;
 mod environment;
 mod output;
 mod owners;
+mod roots;
 
 use environment::configure_terminal_environment;
 use output::OutputQueue;
+pub use roots::SessionRoot;
 
 #[cfg(target_os = "windows")]
 const ALLOWED_SHELL_BASENAMES: &[&str] = &[

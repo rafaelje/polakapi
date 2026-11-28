@@ -1,0 +1,497 @@
+/* Memory tab: what polakapi and its terminals use, what stands out in it, and
+   each terminal's breakdown. Category colors are three hues that stay apart
+   for color-blind readers whichever two end up side by side, plus a gray for
+   the app itself; every bar is repeated as figures next to it. */
+.bottom-tab-panel[data-tab-panel="memory"] {
+  overflow: auto;
+}
+
+.ram-panel {
+  --ram-agents: #338ced;
+  --ram-mcp: #e76624;
+  --ram-commands: #00a888;
+  --ram-app: #8a8a8a;
+  --ram-ink-2: color-mix(in srgb, var(--text) 70%, transparent);
+  --ram-ink-3: color-mix(in srgb, var(--text) 58%, transparent);
+  --ram-hairline: color-mix(in srgb, var(--text) 9%, transparent);
+  --ram-ring: 0 0 0 2px color-mix(in srgb, var(--accent, #8aa1ff) 60%, transparent);
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 10px 12px 16px;
+  font:
+    12px ui-sans-serif,
+    system-ui,
+    -apple-system,
+    sans-serif;
+  color: var(--text);
+  min-width: 0;
+}
+
+.ram-panel ::selection {
+  background: color-mix(in srgb, var(--accent, #8aa1ff) 35%, transparent);
+}
+
+.ram-notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ram-notice:has(.ram-status:empty) {
+  display: none;
+}
+
+.ram-status {
+  min-width: 0;
+  line-height: 1.45;
+  color: var(--ram-ink-2);
+}
+
+.ram-refresh,
+.ram-action {
+  appearance: none;
+  flex: none;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  opacity: 0.85;
+  transition:
+    border-color 150ms ease,
+    opacity 150ms ease;
+}
+
+.ram-refresh:hover,
+.ram-action:hover {
+  opacity: 1;
+  border-color: var(--accent, #8aa1ff);
+}
+
+.ram-refresh:focus-visible,
+.ram-action:focus-visible,
+.ram-row:focus-visible {
+  outline: none;
+  box-shadow: var(--ram-ring);
+}
+
+/* Wide: the findings sit beside the overview and the terminals. The second
+   row takes whatever height the findings need, so the terminals stay right
+   under the overview. */
+.ram-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  grid-template-areas:
+    "overview insights"
+    "terminals insights";
+  gap: 16px 24px;
+  align-items: start;
+  transition: opacity 150ms ease;
+}
+
+.ram-body[hidden] {
+  display: none;
+}
+
+.ram-panel--stale .ram-body {
+  opacity: 0.6;
+}
+
+/* Where it goes: one figure, one bar, the same split as figures. */
+.ram-overview {
+  grid-area: overview;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.ram-overview-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ram-total {
+  margin: 0;
+  line-height: 1.4;
+  color: var(--ram-ink-2);
+}
+
+.ram-total-figure {
+  margin-right: 6px;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.ram-context {
+  margin: -6px 0 0;
+  font-size: 11px;
+  color: var(--ram-ink-3);
+}
+
+.ram-split {
+  height: 8px;
+  min-width: 0;
+}
+
+.ram-split-fill {
+  display: flex;
+  gap: 2px;
+  height: 100%;
+  min-width: 4px;
+  transition: width 200ms ease-out;
+}
+
+.ram-seg {
+  flex: 1 1 0;
+  min-width: 2px;
+  border-radius: 2px;
+}
+
+.ram-seg:first-child {
+  border-start-start-radius: 999px;
+  border-end-start-radius: 999px;
+}
+
+.ram-seg:last-child {
+  border-start-end-radius: 999px;
+  border-end-end-radius: 999px;
+}
+
+.ram-seg--agents {
+  background: var(--ram-agents);
+}
+
+.ram-seg--mcp {
+  background: var(--ram-mcp);
+}
+
+.ram-seg--commands {
+  background: var(--ram-commands);
+}
+
+.ram-seg--app {
+  background: var(--ram-app);
+}
+
+.ram-key {
+  align-self: center;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.ram-legend {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+  gap: 5px 8px;
+  align-items: baseline;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ram-legend-row {
+  display: contents;
+}
+
+.ram-legend-row--none > * {
+  opacity: 0.5;
+}
+
+.ram-legend-note,
+.ram-part-note {
+  min-width: 0;
+  font-size: 11px;
+  color: var(--ram-ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ram-amount {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ram-share {
+  min-width: 4ch;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--ram-ink-3);
+}
+
+.ram-footnote {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--ram-ink-3);
+}
+
+/* What stands out: the memory at stake leads each finding. */
+.ram-heading {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+.ram-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.ram-heading-note {
+  font-size: 11px;
+  color: var(--ram-ink-3);
+}
+
+.ram-insights {
+  grid-area: insights;
+  min-width: 0;
+}
+
+.ram-terminals {
+  grid-area: terminals;
+  min-width: 0;
+}
+
+.ram-insight-list {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ram-insight {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  gap: 0 12px;
+  align-items: start;
+  padding: 9px 0;
+}
+
+.ram-insight + .ram-insight {
+  border-top: 1px solid var(--ram-hairline);
+}
+
+.ram-insight-amount {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ram-insight-title {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.ram-insight-detail {
+  max-width: 72ch;
+  margin: 2px 0 0;
+  line-height: 1.45;
+  color: var(--ram-ink-2);
+}
+
+.ram-quiet,
+.ram-empty {
+  margin: 8px 0 0;
+  line-height: 1.45;
+  color: var(--ram-ink-2);
+}
+
+.ram-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ram-icon--alert {
+  margin-right: 5px;
+  vertical-align: -2px;
+  color: #f59e0b;
+}
+
+.ram-icon--caret {
+  color: var(--ram-ink-3);
+  transition: transform 150ms ease;
+}
+
+.ram-row[aria-expanded="true"] .ram-icon--caret {
+  transform: rotate(90deg);
+}
+
+.ram-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Terminals: a bar per row on one baseline, so lengths compare. */
+.ram-rows {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--ram-hairline);
+}
+
+.ram-row-item {
+  border-bottom: 1px solid var(--ram-hairline);
+}
+
+.ram-row {
+  appearance: none;
+  display: grid;
+  grid-template-columns: 14px 16px minmax(0, 1fr) auto minmax(56px, 140px) 64px;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  padding: 7px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 150ms ease;
+}
+
+.ram-row:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+.ram-row-logo {
+  display: inline-flex;
+  width: 16px;
+  justify-content: center;
+}
+
+.ram-row-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ram-row-label {
+  flex: none;
+  max-width: 100%;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ram-row-title {
+  min-width: 0;
+  color: var(--ram-ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ram-row-state {
+  font-size: 11px;
+  color: var(--ram-ink-3);
+  white-space: nowrap;
+}
+
+.ram-row .ram-split {
+  height: 4px;
+}
+
+.ram-detail {
+  padding: 2px 4px 12px 50px;
+}
+
+.ram-parts {
+  display: grid;
+  grid-template-columns: auto minmax(0, max-content) minmax(0, 1fr) 64px;
+  gap: 5px 8px;
+  align-items: baseline;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ram-part {
+  display: contents;
+}
+
+.ram-part-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ram-detail-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+@container (max-width: 760px) {
+  .ram-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    grid-template-areas:
+      "overview"
+      "insights"
+      "terminals";
+  }
+}
+
+@container (max-width: 520px) {
+  .ram-row {
+    grid-template-columns: 14px 16px minmax(0, 1fr) 64px;
+  }
+
+  .ram-row-state,
+  .ram-row .ram-split {
+    display: none;
+  }
+
+  .ram-detail {
+    padding-left: 26px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ram-body,
+  .ram-split-fill,
+  .ram-icon--caret,
+  .ram-row,
+  .ram-refresh,
+  .ram-action {
+    transition: none;
+  }
+}
