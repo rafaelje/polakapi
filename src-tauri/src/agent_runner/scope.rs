@@ -1,11 +1,13 @@
 use std::path::{Path, PathBuf};
 
 pub(super) fn is_allowed_run_dir_root(root: &str) -> bool {
-    matches!(root, ".loop" | ".adversarial")
+    matches!(root, ".adversarial")
 }
 
-/// Only pass through recognized values; `default` and empty become `None` so
-/// the CLI sees no flag at all (matches its own default).
+pub(super) fn is_known_prompt(name: &str) -> bool {
+    matches!(name, "adversarial-critic.md" | "adversarial-defender.md")
+}
+
 pub(super) fn normalize_effort(effort: Option<&str>) -> Option<String> {
     let raw = effort?.trim();
     if raw.is_empty() || raw.eq_ignore_ascii_case("default") {
@@ -24,13 +26,13 @@ pub(super) struct InvocationScope {
     pub(super) system_prompt_path: Option<String>,
 }
 
-pub(super) fn validate_loop_invocation_scope(
+pub(super) fn validate_invocation_scope(
     cwd: &str,
     run_id: &str,
     run_dir_root: &str,
     system_prompt_path: Option<&str>,
 ) -> Result<InvocationScope, String> {
-    if !crate::loop_prompts::is_safe_run_id(run_id) {
+    if !crate::shared_fs::is_safe_run_id(run_id) {
         return Err(format!("invalid run_id: {run_id}"));
     }
 
@@ -64,7 +66,7 @@ pub(super) fn validate_loop_invocation_scope(
     })
 }
 
-pub(super) fn validate_system_prompt_path(path: &str, run_dir: &Path) -> Result<String, String> {
+fn validate_system_prompt_path(path: &str, run_dir: &Path) -> Result<String, String> {
     let prompt_path = PathBuf::from(path);
     let prompt_canon = prompt_path
         .canonicalize()
@@ -77,7 +79,7 @@ pub(super) fn validate_system_prompt_path(path: &str, run_dir: &Path) -> Result<
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or_else(|| "system prompt path has no file name".to_string())?;
-    if !crate::loop_prompts::is_known_prompt(prompt_name) {
+    if !is_known_prompt(prompt_name) {
         return Err(format!("system prompt not allowed: {prompt_name}"));
     }
 

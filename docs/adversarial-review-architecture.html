@@ -230,8 +230,6 @@
         <text class="tt" x="286" y="34">VENTANA PRINCIPAL · index.html</text>
         <rect x="286" y="44" width="548" height="44" rx="7" fill="#0b0d12" stroke="#2a3041" />
         <text class="tm" x="300" y="70">agents flow</text>
-        <rect x="390" y="52" width="66" height="28" rx="6" fill="#1d2230" stroke="#3a4358" />
-        <text class="ts mono" x="404" y="70">/loop</text>
         <rect x="466" y="52" width="88" height="28" rx="6" fill="#1d2230" stroke="#3a4358" />
         <text class="ts mono" x="479" y="70">/prompts</text>
         <rect x="564" y="52" width="176" height="28" rx="6" fill="#1d2230" stroke="#7aa2ff" />
@@ -296,14 +294,14 @@
         <rect class="box" x="104" y="352" width="604" height="56" rx="7" />
         <text class="ts mono" x="118" y="373">core/scheduler · debate-scheduler.ts</text>
         <text class="tm" x="118" y="389">
-          loop de rondas · retries · store.ts · persistence.ts (resume desde state.json)
+          ciclo de rondas · retries · store.ts · persistence.ts (resume desde state.json)
         </text>
 
         <!-- invokers -->
         <rect class="box" x="762" y="300" width="274" height="108" rx="8" />
         <text class="ts mono" x="776" y="322">scheduler/invokers.ts</text>
         <text class="tm" x="776" y="340">bindings a Tauri invoke():</text>
-        <text class="tm mono" x="776" y="357">run_loop_agent (+effort)</text>
+        <text class="tm mono" x="776" y="357">run_agent_oneshot (+effort)</text>
         <text class="tm mono" x="776" y="372">git_detect_base_ref · git_branch_diff</text>
         <text class="tm mono" x="776" y="387">adv_read/write_run_file · state</text>
         <text class="tm mono" x="776" y="402">adv_ensure_run_prompt</text>
@@ -337,14 +335,14 @@
         <text class="tm" x="84" y="578">merge-base…HEAD + --stat</text>
 
         <rect class="box" x="322" y="506" width="250" height="92" rx="8" />
-        <text class="ts mono" x="336" y="528">loop_cli.rs (extendido)</text>
-        <text class="tm mono" x="336" y="546">run_loop_agent + effort?</text>
+        <text class="ts mono" x="336" y="528">agent_runner.rs</text>
+        <text class="tm mono" x="336" y="546">run_agent_oneshot + effort?</text>
         <text class="tm" x="336" y="561">codex: -c model_reasoning_effort</text>
         <text class="tm" x="336" y="578">claude: spike M1 · opencode: n/a</text>
 
         <rect class="box" x="592" y="506" width="218" height="92" rx="8" />
-        <text class="ts mono" x="606" y="528">loop_prompts.rs</text>
-        <text class="tm mono" x="606" y="546">PROMPT_NAMES: 7 → 9</text>
+        <text class="ts mono" x="606" y="528">shared_fs.rs</text>
+        <text class="tm mono" x="606" y="546">bundled adversarial prompts</text>
         <text class="tm mono" x="606" y="561">adversarial-critic.md</text>
         <text class="tm mono" x="606" y="576">adversarial-defender.md</text>
 
@@ -352,7 +350,7 @@
         <text class="ts mono" x="844" y="528">adv_* storage (nuevo)</text>
         <text class="tm" x="844" y="546">read/write run files · state</text>
         <text class="tm" x="844" y="561">escritura atómica (helpers</text>
-        <text class="tm" x="844" y="576">compartidos con /loop)</text>
+        <text class="tm" x="844" y="576">compartidos)</text>
 
         <!-- ── externals ────────────────────────────────────────────── -->
         <path class="edge" d="M186 598 L186 638" />
@@ -368,7 +366,7 @@
         <rect class="box" x="322" y="642" width="250" height="72" rx="8" fill="#161922" />
         <text class="ts" x="336" y="664">procesos CLI one-shot</text>
         <text class="tm mono" x="336" y="681">claude · codex · opencode</text>
-        <text class="tm" x="336" y="696">log en polakapi-loop-cli.log</text>
+        <text class="tm" x="336" y="696">log en polakapi-agent-cli.log</text>
 
         <rect class="box" x="592" y="642" width="218" height="72" rx="8" fill="#161922" />
         <text class="ts" x="606" y="664">prompts globales</text>
@@ -381,11 +379,10 @@
         <text class="tm" x="844" y="696">diff · pases · ledger · report</text>
       </svg>
       <figcaption>
-        El frontend nuevo vive en <code>src/modules/adversarial/</code> espejando la estructura de
-        <code>loop/</code>; todo el core del debate es puro (sin Tauri) para poder testearlo con
-        Vitest. Solo <code>invokers.ts</code> cruza el límite IPC. En Rust se reutilizan
-        <code>loop_cli.rs</code> y <code>loop_prompts.rs</code>; lo único nuevo son los comandos git
-        de diff contra base y el storage <code>adv_*</code>.
+        El frontend nuevo vive en <code>src/modules/adversarial/</code>; todo el core del debate es
+        puro (sin Tauri) para poder testearlo con Vitest. Solo <code>invokers.ts</code> cruza el
+        límite IPC. En Rust se apoya en <code>agent_runner.rs</code> y <code>shared_fs.rs</code>; lo
+        único nuevo son los comandos git de diff contra base y el storage <code>adv_*</code>.
       </figcaption>
     </figure>
     <div class="legend">
@@ -616,7 +613,7 @@
     <p class="muted">
       Todo run deja un rastro reproducible bajo el proyecto revisado; <code>state.json</code> + la
       regla «pase comprometido ⇔ existe <code>round-N-role.md</code> y su paso en el ledger»
-      habilitan el resume, igual que el invariante md+diff de /loop.
+      habilitan el resume.
     </p>
     <pre>
 .adversarial/runs/&lt;runId&gt;/

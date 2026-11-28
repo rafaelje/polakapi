@@ -2,10 +2,9 @@ import { load, type Store } from "@tauri-apps/plugin-store";
 
 import type { AgentsState } from "../../modules/agents-library/types";
 
-// Adapted line-for-line from `loop-profiles-store.ts` — same debounced full
-// snapshot pattern, same `schemaVersion` silent-fallback contract. Agents
-// are a small collection edited manually, no cross-session query needs, so
-// a JSON snapshot beats SQLite for v1.
+// Debounced full snapshot with a `schemaVersion` silent-fallback contract.
+// Agents are a small collection edited manually with no cross-session query
+// needs, so a JSON snapshot beats SQLite for v1.
 
 const STORE_FILE = "agents.json";
 const STATE_KEY = "state";
@@ -57,8 +56,7 @@ export async function flushSaveAgents(): Promise<void> {
   }
   if (pending === null) return;
   // Snapshot before any `await` so a concurrent queueSaveAgents lands in a
-  // fresh `pending` and isn't lost when we null it out below (same reasoning
-  // as loop-profiles-store.ts:79).
+  // fresh `pending` and isn't lost when we null it out below.
   const snapshot = pending;
   pending = null;
   try {

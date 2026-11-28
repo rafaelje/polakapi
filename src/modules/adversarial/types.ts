@@ -2,7 +2,7 @@
 // — the debate scheduler mirrors its state to `state.json` on disk and reloads
 // it on resume.
 
-import type { LoopCli } from "../loop/types";
+import type { AgentCli } from "../../shared/cli/agent-clis";
 
 export type Severity = "critical" | "major" | "minor" | "nit";
 
@@ -26,7 +26,7 @@ export type FindingStatus =
 export type Effort = "default" | "low" | "medium" | "high" | "xhigh";
 
 export interface DebateSlot {
-  cli: LoopCli;
+  cli: AgentCli;
   model: string;
   effort: Effort;
 }
@@ -144,7 +144,7 @@ export function severityAtOrAbove(sev: Severity, threshold: Severity): boolean {
 
 // v1 policy: only `codex` maps `effort` to a CLI flag. The others accept the
 // value but the Rust side logs and ignores it.
-export function cliSupportsEffort(cli: LoopCli): boolean {
+export function cliSupportsEffort(cli: AgentCli): boolean {
   return cli === "codex";
 }
 

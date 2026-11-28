@@ -1,5 +1,5 @@
 import type { DebateState, Effort, Severity } from "../../adversarial/types";
-import { AdversarialRunnerError, isLoopCli } from "../adversarial-runner";
+import { AdversarialRunnerError, isAgentCli } from "../adversarial-runner";
 import {
   oneOf,
   optionalInteger,
@@ -41,7 +41,7 @@ function readSlot(args: ToolArgs, key: string) {
     throw new ToolError(`"${key}" must be an object`);
   const slot = raw as ToolArgs;
   const cli = optionalString(slot, "cli");
-  if (cli !== undefined && !isLoopCli(cli)) {
+  if (cli !== undefined && !isAgentCli(cli)) {
     throw new ToolError(`"${key}.cli" must be claude, codex or opencode`);
   }
   return {

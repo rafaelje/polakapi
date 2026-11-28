@@ -1,4 +1,8 @@
-use super::*;
+use super::parsers::{
+    extract_codex_error, parse_claude_json, parse_codex_jsonl, parse_cursor_json,
+    parse_opencode_stream,
+};
+use super::scope::{is_allowed_run_dir_root, normalize_effort, validate_invocation_scope};
 
 #[test]
 fn parses_claude_full_payload() {
@@ -71,7 +75,6 @@ fn parses_codex_jsonl_extracts_usage_and_last_message() {
 
 #[test]
 fn parses_opencode_current_shape_text_and_step_finish() {
-    // Real shape captured from `opencode run --format json` (2026-07).
     let stream = concat!(
         r#"{"type":"step_start","sessionID":"ses_x","part":{"type":"step-start"}}"#,
         "\n",
@@ -127,55 +130,6 @@ fn opencode_non_jsonl_fallbacks_to_plain_text() {
 }
 
 #[test]
-fn invocation_scope_accepts_run_prompt() {
-    let tmp = tempfile::tempdir().unwrap();
-    let run_prompts = tmp.path().join(".loop/runs/run-1/prompts");
-    std::fs::create_dir_all(&run_prompts).unwrap();
-    let prompt = run_prompts.join("analysis.md");
-    std::fs::write(&prompt, "prompt").unwrap();
-
-    let scope = validate_loop_invocation_scope(
-        tmp.path().to_str().unwrap(),
-        "run-1",
-        ".loop",
-        Some(prompt.to_str().unwrap()),
-    )
-    .unwrap();
-
-    assert_eq!(scope.cwd, tmp.path().canonicalize().unwrap());
-    assert_eq!(
-        scope.system_prompt_path.as_deref(),
-        Some(prompt.canonicalize().unwrap().to_str().unwrap())
-    );
-}
-
-#[test]
-fn invocation_scope_rejects_prompt_outside_run() {
-    let tmp = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(tmp.path().join(".loop/runs/run-1/prompts")).unwrap();
-    let prompt = tmp.path().join("analysis.md");
-    std::fs::write(&prompt, "prompt").unwrap();
-
-    let err = validate_loop_invocation_scope(
-        tmp.path().to_str().unwrap(),
-        "run-1",
-        ".loop",
-        Some(prompt.to_str().unwrap()),
-    )
-    .unwrap_err();
-
-    assert!(err.contains("run prompts directory"));
-}
-
-#[test]
-fn invocation_scope_rejects_unsafe_run_id() {
-    let tmp = tempfile::tempdir().unwrap();
-    let err = validate_loop_invocation_scope(tmp.path().to_str().unwrap(), "../x", ".loop", None)
-        .unwrap_err();
-    assert!(err.contains("invalid run_id"));
-}
-
-#[test]
 fn invocation_scope_accepts_adversarial_root() {
     let tmp = tempfile::tempdir().unwrap();
     let run_prompts = tmp.path().join(".adversarial/runs/run-x/prompts");
@@ -183,7 +137,7 @@ fn invocation_scope_accepts_adversarial_root() {
     let prompt = run_prompts.join("adversarial-critic.md");
     std::fs::write(&prompt, "prompt").unwrap();
 
-    let scope = validate_loop_invocation_scope(
+    let scope = validate_invocation_scope(
         tmp.path().to_str().unwrap(),
         "run-x",
         ".adversarial",
@@ -196,12 +150,38 @@ fn invocation_scope_accepts_adversarial_root() {
 }
 
 #[test]
+fn invocation_scope_rejects_prompt_outside_run() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(tmp.path().join(".adversarial/runs/run-1/prompts")).unwrap();
+    let prompt = tmp.path().join("adversarial-critic.md");
+    std::fs::write(&prompt, "prompt").unwrap();
+
+    let err = validate_invocation_scope(
+        tmp.path().to_str().unwrap(),
+        "run-1",
+        ".adversarial",
+        Some(prompt.to_str().unwrap()),
+    )
+    .unwrap_err();
+
+    assert!(err.contains("run prompts directory"));
+}
+
+#[test]
+fn invocation_scope_rejects_unsafe_run_id() {
+    let tmp = tempfile::tempdir().unwrap();
+    let err = validate_invocation_scope(tmp.path().to_str().unwrap(), "../x", ".adversarial", None)
+        .unwrap_err();
+    assert!(err.contains("invalid run_id"));
+}
+
+#[test]
 fn allowed_run_dir_roots() {
-    assert!(is_allowed_run_dir_root(".loop"));
     assert!(is_allowed_run_dir_root(".adversarial"));
+    assert!(!is_allowed_run_dir_root(".loop"));
     assert!(!is_allowed_run_dir_root(".."));
     assert!(!is_allowed_run_dir_root("/etc"));
-    assert!(!is_allowed_run_dir_root("loop"));
+    assert!(!is_allowed_run_dir_root("adversarial"));
 }
 
 #[test]
@@ -217,7 +197,6 @@ fn normalizes_effort_values() {
 
 #[test]
 fn parses_cursor_json_envelope() {
-    // Captured verbatim from `cursor-agent -p ... --mode ask --output-format json`.
     let raw = r#"{"type":"result","subtype":"success","is_error":false,"duration_ms":2758,"result":"OK","session_id":"a2836e54-4394-449e-83e3-504cb349854c","usage":{"inputTokens":14018,"outputTokens":30,"cacheReadTokens":512,"cacheWriteTokens":0}}"#;
     let parsed = parse_cursor_json(raw).unwrap();
     assert_eq!(parsed.text, "OK");

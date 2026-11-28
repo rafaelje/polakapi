@@ -206,8 +206,8 @@
         <strong>Fuera de alcance</strong>:
         <ul>
           <li>
-            Las invocaciones one-shot de <code>/loop</code> (<code>run_loop_agent</code> en
-            <code>loop_cli.rs:90</code>) — ya tienen su propio árbol de archivos y logs.
+            Las invocaciones one-shot de agentes (<code>run_agent_oneshot</code> en
+            <code>agent_runner.rs</code>) — ya tienen su propio árbol de archivos y logs.
           </li>
           <li>PTYs de shell puro (<code>bash</code>, <code>zsh</code>, …).</li>
           <li>
@@ -694,9 +694,8 @@
     <ul>
       <li>
         <strong>No se guarda <code>system_prompt</code> ni snapshot de archivos:</strong> en
-        sesiones del panel de terminales no hay "system prompt editable por run" como en
-        <code>/loop</code> — el contexto se acumula en la sesión del propio CLI. Guardar solo el
-        turno user/assistant es lo que tiene valor.
+        sesiones del panel de terminales el contexto se acumula en la sesión del propio CLI. Guardar
+        solo el turno user/assistant es lo que tiene valor.
       </li>
       <li>
         Modo WAL obligatorio: varias pestañas PTY pueden estar activas a la vez y varios hooks

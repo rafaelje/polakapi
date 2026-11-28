@@ -1,9 +1,8 @@
 @import "../../styles/form-controls.css";
 
 /*
- * Styles for the /adversarial review window. Shares the token set with /loop
- * so the look stays consistent; tokens are duplicated here because the window
- * loads a separate CSS bundle.
+ * Styles for the /adversarial review window. Tokens are duplicated here
+ * because the window loads a separate CSS bundle.
  */
 
 :root {

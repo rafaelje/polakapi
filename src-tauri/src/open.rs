@@ -274,8 +274,7 @@ fn expand_home_with(path: &str, home: Option<&str>) -> String {
 }
 
 /// Opens a single file `path` in an editor. Same resolver/allowlist as
-/// [`open_in_editor`], but accepts files (not directories). Used by `/loop`
-/// step 1 to open `<run>/prompts/problem-intake.md` for editing.
+/// [`open_in_editor`], but accepts files (not directories).
 pub fn open_file_in_editor(path: &str, editor: Option<&str>) -> Result<(), String> {
     let p = std::path::Path::new(path);
     let metadata = std::fs::metadata(p).map_err(|e| format!("invalid path: {e}"))?;

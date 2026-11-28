@@ -43,7 +43,6 @@ import {
   mountUpdateIndicatorWithDefaults,
   type UpdateIndicatorHandle,
 } from "../modules/updates/update-check";
-import { mountLoopButton, type LoopButtonHandle } from "../modules/agents-flow/loop-window";
 import {
   mountSessionsButton,
   type SessionsButtonHandle,
@@ -103,7 +102,6 @@ export class AppController {
   private controlBridge: ControlBridgeHandle | null = null;
   private usageToolbar: UsageToolbarHandle | null = null;
   private updateIndicator: UpdateIndicatorHandle | null = null;
-  private loopButton: LoopButtonHandle | null = null;
   private sessionsButton: SessionsButtonHandle | null = null;
   private adversarialButton: AdversarialButtonHandle | null = null;
   private agentsButton: AgentsButtonHandle | null = null;
@@ -178,11 +176,10 @@ export class AppController {
     if (updateHost) {
       this.updateIndicator = mountUpdateIndicatorWithDefaults(updateHost);
     }
-    this.loopButton = mountLoopButton();
     await this.wireSessionResume();
     this.sessionsButton = mountSessionsButton();
     this.adversarialButton = mountAdversarialButton();
-    // Eager boot — same pattern as workspaces/loop profiles — so the first
+    // Eager boot — same pattern as workspaces — so the first
     // /agents open never flashes an empty list while agents.json loads.
     this.agentsController = await createAgentsController();
     this.agentsButton = mountAgentsButton({
@@ -313,9 +310,6 @@ export class AppController {
         console.error("Failed to dispose bottom panel", error);
       });
     }
-
-    this.loopButton?.dispose();
-    this.loopButton = null;
 
     this.sessionsButton?.dispose();
     this.sessionsButton = null;

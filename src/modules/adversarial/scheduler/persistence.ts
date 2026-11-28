@@ -1,5 +1,5 @@
-// Serial queue for state.json writes — mirrors the loop-scheduler pattern so
-// concurrent commits don't race on the atomic rename.
+// Serial queue for state.json writes so concurrent commits don't race on
+// the atomic rename.
 
 export class PersistenceQueue {
   private inFlight: Promise<void> = Promise.resolve();

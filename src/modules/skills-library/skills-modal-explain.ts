@@ -11,7 +11,7 @@ export interface ExplainState {
   cli: ExplainCli;
   running: boolean;
   /** Editable per run; seeded from the CLI default and reset when the CLI
-   *  changes, mirroring the /loop and /adversarial setup forms. */
+   *  changes, mirroring the /adversarial setup form. */
   model: string;
   text: string | null;
   error: string | null;

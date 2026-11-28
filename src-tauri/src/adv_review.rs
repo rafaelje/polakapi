@@ -1,19 +1,15 @@
 //! Per-run storage for `/adversarial review`.
 //!
-//! Runs live at `<project>/.adversarial/runs/<runId>/`. This module mirrors
-//! the shape of `loop_prompts::runs`/`storage` but is intentionally kept
-//! separate so the debate-only file set (diff.patch, round-N-role.md,
-//! findings.json, state.json, report.md) can evolve without affecting /loop.
-//!
-//! Shared helpers (`write_atomic`, `is_safe_run_id`, `bundled_content`,
-//! `prompts_dir`) are re-used from `loop_prompts` — the two features share
-//! the same "atomic per-file write" invariant.
+//! Runs live at `<project>/.adversarial/runs/<runId>/`. Shared helpers
+//! (`write_atomic`, `is_safe_run_id`, `bundled_content`, `prompts_dir`) are
+//! re-used from `shared_fs` so the atomic per-file write invariant stays in
+//! one place.
 
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::loop_prompts;
+use crate::shared_fs;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -58,7 +54,7 @@ fn is_adversarial_prompt(name: &str) -> bool {
 }
 
 fn resolve_run_dir(project_path: &str, run_id: &str) -> Result<PathBuf, String> {
-    if !loop_prompts::is_safe_run_id(run_id) {
+    if !shared_fs::is_safe_run_id(run_id) {
         return Err(format!("invalid run_id: {run_id}"));
     }
     let project = PathBuf::from(project_path);
@@ -142,7 +138,7 @@ pub async fn adv_write_run_file(
     }
     let run_dir = require_existing_run_dir(&project_path, &run_id)?;
     let target = run_dir.join(&file);
-    tokio::task::spawn_blocking(move || loop_prompts::write_atomic(&target, &content))
+    tokio::task::spawn_blocking(move || shared_fs::write_atomic(&target, &content))
         .await
         .map_err(|e| format!("join error: {e}"))?
 }
@@ -174,7 +170,7 @@ pub async fn adv_write_state_file(
 ) -> Result<(), String> {
     let run_dir = require_existing_run_dir(&project_path, &run_id)?;
     let target = run_dir.join("state.json");
-    tokio::task::spawn_blocking(move || loop_prompts::write_atomic(&target, &content))
+    tokio::task::spawn_blocking(move || shared_fs::write_atomic(&target, &content))
         .await
         .map_err(|e| format!("join error: {e}"))?
 }
@@ -193,7 +189,7 @@ pub async fn adv_ensure_run_prompt(
         return Err(format!("unknown adversarial prompt: {name}"));
     }
     let run_dir = require_existing_run_dir(&project_path, &run_id)?;
-    let globals_dir = loop_prompts::prompts_dir(&app)?;
+    let globals_dir = shared_fs::prompts_dir(&app)?;
     tokio::task::spawn_blocking(move || -> Result<(), String> {
         let prompts_dir = run_dir.join("prompts");
         std::fs::create_dir_all(&prompts_dir)
@@ -207,11 +203,11 @@ pub async fn adv_ensure_run_prompt(
         let global_target = globals_dir.join(&name);
         let content = match std::fs::read_to_string(&global_target) {
             Ok(c) => c,
-            Err(_) => loop_prompts::bundled_content(&name)
+            Err(_) => shared_fs::bundled_content(&name)
                 .ok_or_else(|| format!("missing bundled seed for {name}"))?
                 .to_string(),
         };
-        loop_prompts::write_atomic(&target, &content)
+        shared_fs::write_atomic(&target, &content)
     })
     .await
     .map_err(|e| format!("join error: {e}"))?
@@ -260,7 +256,7 @@ pub async fn adv_write_run_prompt(
     tokio::task::spawn_blocking(move || -> Result<(), String> {
         std::fs::create_dir_all(&prompts_dir)
             .map_err(|e| format!("could not create {prompts_dir:?}: {e}"))?;
-        loop_prompts::write_atomic(&target, &content)
+        shared_fs::write_atomic(&target, &content)
     })
     .await
     .map_err(|e| format!("join error: {e}"))?

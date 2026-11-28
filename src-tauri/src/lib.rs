@@ -4,6 +4,7 @@
 mod adv_review;
 mod agent_context;
 mod agent_models;
+mod agent_runner;
 mod agent_sessions;
 mod agent_window;
 pub mod app_control;
@@ -18,8 +19,6 @@ mod fs;
 mod git_clone;
 mod git_review;
 mod git_worktree;
-mod loop_cli;
-mod loop_prompts;
 mod mcp_stdio;
 mod memory;
 mod memory_review;
@@ -33,6 +32,7 @@ mod project_windows;
 mod pty;
 mod pty_activity;
 mod pty_replay;
+mod shared_fs;
 mod shell_integration;
 mod skills;
 mod update_check;
@@ -56,6 +56,7 @@ use crate::agent_context::{
     agent_context_detail, agent_context_entry, agent_context_list, agent_context_search,
 };
 use crate::agent_models::agent_cli_models;
+use crate::agent_runner::{run_agent_oneshot, validate_cli_model};
 use crate::agent_sessions::agent_list_sessions;
 use crate::agent_window::{
     agent_window_close, agent_window_focus, agent_window_open, agent_window_state, AgentWindow,
@@ -91,17 +92,6 @@ use crate::db::{
 use crate::git_clone::git_clone_repo;
 use crate::git_review::{git_branch_diff, git_detect_base_ref};
 use crate::git_worktree::git_create_worktree;
-use crate::loop_cli::run_loop_agent;
-use crate::loop_prompts::{
-    loop_archive_run, loop_create_phase_dir, loop_create_run, loop_delete_phase_dir,
-    loop_discard_partial_outputs, loop_ensure_prompts_dir, loop_ensure_run_prompt,
-    loop_git_diff_snapshot, loop_list_interrupted_runs, loop_list_phase_dirs, loop_list_runs,
-    loop_read_batch_file, loop_read_global_prompt, loop_read_output_file, loop_read_phase_file,
-    loop_read_run_file, loop_read_run_prompt, loop_read_state_file, loop_reseed_global_prompt,
-    loop_reset_run_prompt_to_global, loop_validate_cli_model, loop_write_batch_file,
-    loop_write_global_prompt, loop_write_output_file, loop_write_phase_file, loop_write_run_file,
-    loop_write_run_prompt, loop_write_state_file,
-};
 use crate::memory::pty_memory_stats;
 use crate::memory_review::{memory_delete, memory_list, memory_read, memory_write};
 use crate::paste_image::save_pasted_image;
@@ -344,35 +334,8 @@ pub fn run() {
             open_file_in_editor,
             open_url,
             open_local_path,
-            run_loop_agent,
-            loop_ensure_prompts_dir,
-            loop_read_global_prompt,
-            loop_write_global_prompt,
-            loop_create_run,
-            loop_validate_cli_model,
-            loop_read_run_file,
-            loop_write_run_file,
-            loop_create_phase_dir,
-            loop_delete_phase_dir,
-            loop_read_phase_file,
-            loop_write_phase_file,
-            loop_list_phase_dirs,
-            loop_read_output_file,
-            loop_write_output_file,
-            loop_read_state_file,
-            loop_write_state_file,
-            loop_git_diff_snapshot,
-            loop_read_batch_file,
-            loop_write_batch_file,
-            loop_list_interrupted_runs,
-            loop_list_runs,
-            loop_reset_run_prompt_to_global,
-            loop_reseed_global_prompt,
-            loop_ensure_run_prompt,
-            loop_read_run_prompt,
-            loop_write_run_prompt,
-            loop_archive_run,
-            loop_discard_partial_outputs,
+            run_agent_oneshot,
+            validate_cli_model,
             prompt_list_sessions,
             prompt_list_by_session,
             prompt_get,

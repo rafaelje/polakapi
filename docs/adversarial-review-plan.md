@@ -20,7 +20,7 @@ Decisions already made:
 
 ### 1.1 Entry point
 
-A third button in the agents flow sidebar (`index.html`, next to `/loop` and
+A third button in the agents flow sidebar (`index.html`, next to
 `/prompts`):
 
 ```html
@@ -29,13 +29,13 @@ A third button in the agents flow sidebar (`index.html`, next to `/loop` and
 
 Clicking opens a dedicated Tauri window (label `adversarial-review`, url
 `adversarial.html`) following the exact single-instance pattern of
-`src/modules/agents-flow/loop-window.ts` (focus existing window on second
+`src/modules/agents-flow/sessions-window.ts` (focus existing window on second
 click). Mounted from `src/app/app-controller.ts` alongside the other two
 buttons.
 
-### 1.2 Window flow (3 steps, simpler than /loop's 4)
+### 1.2 Window flow (3 steps)
 
-Reuses the /loop gate pattern (`run-context.ts`): the window reads the shared
+Reuses the gate pattern (`run-context.ts`): the window reads the shared
 `workspaces.json` store, requires an active project with a valid path, and
 refreshes on focus.
 
@@ -52,11 +52,11 @@ refreshes on focus.
 - **Rounds**: 1–3 (default 2). One round = critic pass + defender pass.
 - **Blocking severity**: threshold for the final verdict (default `major`,
   see §2.6).
-- **Prompt overrides**: same per-run editable prompt panel as /loop step 3,
+- **Prompt overrides**: per-run editable prompt panel,
   scoped to the two new prompts.
-- Timeout per agent invocation (reuse the /loop default).
+- Timeout per agent invocation.
 - Profiles: save/load named `{critic, defender, rounds, baseRef}` presets
-  (separate store from loop profiles, see §5.2).
+  (dedicated store, see §5.2).
 
 **Step 2 — Run (live)**
 
@@ -65,7 +65,7 @@ refreshes on focus.
   cost, elapsed.
 - Live findings counter: `open / confirmed / refuted / disputed`.
 - Abort button. Heartbeat indicator (reuse `heartbeat.ts`).
-- Navigating back to Step 1 aborts the run (same rule as /loop).
+- Navigating back to Step 1 aborts the run (same rule as the other agent flows).
 
 **Step 3 — Report**
 
@@ -88,12 +88,12 @@ The critic and defender slots are fully independent; any pairing is valid:
 | same CLI, same model | `claude` + Opus vs `claude` + Opus (allowed, warned) |
 | any other combination | `codex` + GPT vs `opencode` + `anthropic/claude-sonnet-4-5` |
 
-Per-slot controls (mirroring /loop step 3's slot editor):
+Per-slot controls slot editor:
 
 - **CLI dropdown** — `claude` | `codex` | `opencode`, each validated
   independently against PATH with the existing red-slot gating; ▶ run stays
   disabled while either slot is red. Two slots on the same CLI validate once
-  (cache by CLI name, as /loop already does across its five roles).
+  (cache by CLI name).
 - **Model** — free-text input pre-filled per CLI via `defaultModelFor()`
   (`claude-opus-4-7` / `gpt-5` / `anthropic/claude-sonnet-4-5`), with a
   datalist of recent models the user has typed (persisted per CLI in the
@@ -209,18 +209,11 @@ Two new bundled prompts, **already authored** at
   duty to concede real defects; documents the implicit-concede rule for
   unaddressed findings.
 
-Both must be added in **two places kept manually in sync** (documented
-constraint, see `src/modules/loop/types.ts:43`):
+Both prompts are bundled (`include_str!`) through `shared_fs::bundled_content`,
+and the adversarial module keeps its own `ADVERSARIAL_PROMPT_NAMES` constant on
+the TS side.
 
-- `PROMPT_NAMES` in `src-tauri/src/loop_prompts.rs` (7 → 9) + two new files in
-  `src-tauri/prompts/` (build fails if missing, thanks to `include_str!`).
-- `LOOP_PROMPT_NAMES` in `src/modules/loop/types.ts` — or better, a new
-  `ADVERSARIAL_PROMPT_NAMES` const in the adversarial module, with the Rust
-  side accepting the union. Keeping a separate TS constant avoids polluting
-  /loop's `promptToRole`/`promptBlurb` switches.
-
-The global-prompt editing window (`/prompts`) picks the new names up
-automatically once they are in `PROMPT_NAMES` + `bundled_content`.
+The global-prompt editing window (`/prompts`) picks the names up automatically.
 
 ### 2.5 Agent input composition
 
@@ -254,10 +247,9 @@ Severity order: `critical > major > minor > nit`. The setup exposes a
 
 ## 3. Backend (Rust) changes
 
-### 3.1 `run_loop_agent`: optional `effort` parameter
+### 3.1 `run_agent_oneshot`: optional `effort` parameter
 
-Add `effort: Option<String>` to the existing command (backward compatible —
-/loop callers simply don't send it). Mapping in `loop_cli.rs`:
+The command accepts `effort: Option<String>`. Mapping in `agent_runner.rs`:
 
 | CLI | Mapping |
 |---|---|
@@ -265,7 +257,7 @@ Add `effort: Option<String>` to the existing command (backward compatible —
 | `claude` | verify current CLI: if a `--effort`-equivalent flag exists use it; otherwise set the documented env var (e.g. `MAX_THINKING_TOKENS` tier) on the spawned process. Spike task in M1. |
 | `opencode` | provider-dependent; v1: ignore with a logged warning. |
 
-The existing per-invocation log line in `polakapi-loop-cli.log` gains an
+The per-invocation log line in `polakapi-agent-cli.log` includes an
 `effort=` field.
 
 ### 3.2 New git commands (in a new `src-tauri/src/git_review.rs`)
@@ -278,14 +270,14 @@ The existing per-invocation log line in `polakapi-loop-cli.log` gains an
   anything that does not resolve, with a typed error the UI shows inline),
   then `git merge-base <baseRef> HEAD` and `git diff <mergeBase>...HEAD` plus
   `--stat` summary. Reject if the diff is empty. Uses the same
-  path-validation helpers as `loop_git_diff_snapshot`. Step 1 calls it on
+  path-validation posture as the other repo-scoped commands. Step 1 calls it on
   base-ref blur: an invalid ref or empty diff keeps ▶ run disabled with the
   error next to the field.
 
 ### 3.3 Run storage commands
 
 New namespace `<project>/.adversarial/runs/<runId>/` with thin commands
-reusing the shared fs/atomic-write helpers from `loop_prompts`/storage:
+reusing the shared fs/atomic-write helpers from `shared_fs`:
 
 ```
 adv_read_run_file    { projectPath, runId, file }           -> String
@@ -296,8 +288,8 @@ adv_ensure_run_prompt{ projectPath, runId, name }           -> ()      # lazy se
 
 `file` is validated against an allowlist pattern — `diff.patch`,
 `findings.json`, `report.md`, `round-<n>-(critic|defender).md` — anything
-else is rejected (path-traversal guard, same posture as the loop storage
-commands; `runId` goes through the existing `safe_run_id` sanitizer).
+else is rejected (path-traversal guard; `runId` goes through the existing
+`safe_run_id` sanitizer).
 Files per run:
 
 ```
@@ -313,26 +305,25 @@ Files per run:
   report.md                            # final deterministic report
 ```
 
-Add `.adversarial/` to the same ignore guidance as `.loop/` (README note; the
-target project's `.gitignore` is the user's call, mirroring current /loop
-behavior).
+Add `.adversarial/` to the ignore guidance (README note; the
+target project's `.gitignore` is the user's call).
 
 ### 3.4 Capabilities
 
-No new Tauri capabilities expected — everything goes through invoke commands,
-same as /loop. Register the new commands in `lib.rs`/`commands.rs`.
+No new Tauri capabilities expected — everything goes through invoke commands.
+Register the new commands in `lib.rs`/`commands.rs`.
 
 ---
 
 ## 4. Frontend structure
 
-New module mirroring the loop layout:
+Module layout:
 
 ```
-adversarial.html                         # new Vite input (vite.config.ts rollupOptions.input)
-src/modules/agents-flow/adversarial-window.ts   # button + single-instance window (copy loop-window.ts)
+adversarial.html                         # Vite input (vite.config.ts rollupOptions.input)
+src/modules/agents-flow/adversarial-window.ts   # button + single-instance window
 src/modules/adversarial/
-  adversarial.ts                         # entry: gate + chrome, mirrors loop.ts
+  adversarial.ts                         # entry: gate + chrome
   adversarial.css
   types.ts                               # DebateSlot (AgentSlot + effort), DebateSettings, prompt names
   core/
@@ -341,10 +332,10 @@ src/modules/adversarial/
     debate-input.ts                      # per-pass input builder (pure, tested)
     report.ts                            # state → report.md renderer (pure, tested)
     scheduler/
-      debate-scheduler.ts                # round loop, retries, abort, totals
+      debate-scheduler.ts                # round controller, retries, abort, totals
       invokers.ts                        # Tauri invoke bindings (runAgent w/ effort, adv_* commands, git_*)
       persistence.ts                     # state.json write-through + resume hydration
-      store.ts                           # observable state store (adapted from loop's StateStore)
+      store.ts                           # observable state store
       types.ts
   step1-setup/  (state.ts, view.ts, index.ts)
   step2-run/    (state.ts, view.ts, index.ts)
@@ -352,12 +343,10 @@ src/modules/adversarial/
 ```
 
 Shared code reused as-is: `shared/tauri/invoke`, toasts/modals, listener-bag,
-`heartbeat.ts` (import from loop or promote to `src/shared/`), workspaces
-store reader, CLI validation from /loop step 3 helpers.
+`heartbeat.ts`, workspaces store reader, CLI validation helpers.
 
-`AgentSlot` gains `effort?: string` in `src/modules/loop/types.ts` (optional →
-no loop profile migration needed) and /loop step 3 can expose it later for
-free.
+`AgentSlot` includes an optional `effort?: string` in
+`src/modules/adversarial/types.ts`.
 
 ### 4.1 Scheduler state (persisted)
 
@@ -407,8 +396,8 @@ interface DebateState {
 `findings.json` is the serialized `FindingLedger`, rewritten atomically after
 every reducer step.
 
-Resume: on window open with an existing non-terminal `state.json`, offer the
-same resume banner pattern as /loop (`resume-detector.ts` as reference). The
+Resume: on window open with an existing non-terminal `state.json`, offer a
+resume banner (`resume-detector.ts` as reference). The
 invariant is simpler here: a pass is committed iff its `round-N-role.md` file
 exists **and** `{round, role}` appears in `findings.appliedPasses` — passes
 are re-run otherwise. `running` passes rewind to `pending` on hydration.
@@ -427,14 +416,14 @@ withdrawn count, truncation warning if any.
 
 ### 5.1 Run artifacts
 
-On-disk under the target project (§3.3) — consistent with /loop, survives app
-restarts, diffable by the user.
+On-disk under the target project (§3.3): survives app restarts and is
+diffable by the user.
 
 ### 5.2 Profiles
 
 New plugin-store file `adversarial-profiles.json`
 (`{ profiles: [{ id, name, createdAt, critic, defender, rounds }], schemaVersion: 1 }`).
-Kept separate from loop profiles: different shape, independent evolution.
+Dedicated store for the adversarial module.
 
 ---
 
@@ -459,13 +448,11 @@ Vitest (all pure modules, no Tauri):
 Rust:
 
 - `git_review.rs` — base-ref detection order, merge-base diff on a fixture
-  repo, empty-diff and on-base-branch rejection (mirror existing loop storage
-  test style).
-- `loop_cli.rs` — effort flag mapping per CLI (arg-construction unit tests).
-- `loop_prompts.rs` — existing tests updated for 9 prompt names.
+  repo, empty-diff and on-base-branch rejection.
+- `agent_runner.rs` — effort flag mapping per CLI (arg-construction unit tests).
+- `shared_fs.rs` — bundled adversarial prompts are present.
 
-Gate: `pnpm run check` green; /loop must be untouched behaviorally (only the
-optional `effort` param and shared helper promotion touch its code paths).
+Gate: `pnpm run check` green.
 
 ---
 
@@ -473,10 +460,10 @@ optional `effort` param and shared helper promotion touch its code paths).
 
 | # | Deliverable | Touches |
 |---|---|---|
-| **M1** | `effort` in `AgentSlot` + Rust mapping (incl. claude-CLI spike); log field | `loop/types.ts`, `loop_cli.rs` |
+| **M1** | `effort` in `AgentSlot` + Rust mapping (incl. claude-CLI spike); log field | `adversarial/types.ts`, `agent_runner.rs` |
 | **M2** | Git review commands + window scaffold (button, `adversarial.html`, Vite input, gate, empty steps) | `git_review.rs`, `agents-flow/`, `app-controller.ts`, `index.html`, `vite.config.ts` |
 | **M3** | Debate core: types, reducer, parser, input builder, report renderer — fully tested, no UI | `adversarial/core/` |
-| **M4** | Register the already-authored prompts (`src-tauri/prompts/adversarial-*.md`) in `PROMPT_NAMES`/`bundled_content`; `adv_*` storage commands | `loop_prompts.rs`, `commands.rs` |
+| **M4** | Register the already-authored prompts (`src-tauri/prompts/adversarial-*.md`) in `shared_fs::bundled_content`; `adv_*` storage commands | `shared_fs.rs`, `commands.rs` |
 | **M5** | Scheduler + Step 1/2 UI wired end-to-end (live run against real CLIs) | `adversarial/` |
 | **M6** | Step 3 report UI, resume banner, profiles, notifications, polish | `adversarial/` |
 
@@ -508,8 +495,7 @@ M1–M4.
 ## 9. Out of scope (v1)
 
 - Fixer stage applying confirmed findings (explicit decision: report-only).
-- Working-tree diff target (branch-vs-base only; the /loop review covers
-  in-flight work).
+- Working-tree diff target (branch-vs-base only).
 - More than 2 debaters, arbiter model, or per-finding model routing.
 - Diff chunking for very large PRs.
 - Exporting the report as a GitHub PR comment.

@@ -1,5 +1,4 @@
-// Adversarial-window router. Mirrors the /loop LoopRouter but keeps only 3
-// steps: setup → run → report.
+// Adversarial-window router. Three steps: setup → run → report.
 
 import { loadWorkspaces } from "../../shared/persistence/workspaces-store";
 import type { Project, ProjectId, WorkspacesState } from "../workspaces/state/types";

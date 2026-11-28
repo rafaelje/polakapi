@@ -4,9 +4,9 @@
 //! (`origin/HEAD` → `main` → `master`); `git_branch_diff` resolves the base
 //! ref against `HEAD` and returns the unified diff plus `--stat` summary.
 //!
-//! Both are read-only wrappers over `git` and validate the project path with
-//! the same posture as `loop_git_diff_snapshot`: refuse anything that is not
-//! a directory, treat a missing `.git` as a hard error (adversarial review
+//! Both are read-only wrappers over `git` and validate the project path:
+//! refuse anything that is not a directory, treat a missing `.git` as a
+//! hard error (adversarial review
 //! only makes sense inside a repo), and never invoke `git` with unvalidated
 //! user input as flags — the only user-controlled value passed to a shell
 //! process is the base ref, which is first verified with `git rev-parse

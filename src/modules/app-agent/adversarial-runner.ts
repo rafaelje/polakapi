@@ -14,7 +14,7 @@ import {
   type DiffMode,
   type Severity,
 } from "../adversarial/types";
-import { LOOP_CLIS, type LoopCli } from "../loop/types";
+import { AGENT_CLIS, isAgentCli } from "../../shared/cli/agent-clis";
 
 // Headless counterpart of the /adversarial review window: same scheduler, same
 // run directory layout (`<project>/.adversarial/runs/<runId>/`), but started
@@ -54,8 +54,8 @@ export class AdversarialRunnerError extends Error {}
 
 function resolveSlot(partial: Partial<DebateSlot> | undefined, fallback: DebateSlot): DebateSlot {
   const cli = partial?.cli ?? fallback.cli;
-  if (!LOOP_CLIS.includes(cli)) {
-    throw new AdversarialRunnerError(`cli must be one of: ${LOOP_CLIS.join(", ")}`);
+  if (!AGENT_CLIS.includes(cli)) {
+    throw new AdversarialRunnerError(`cli must be one of: ${AGENT_CLIS.join(", ")}`);
   }
   return {
     cli,
@@ -199,6 +199,4 @@ export class AdversarialRunner {
   }
 }
 
-export function isLoopCli(value: string): value is LoopCli {
-  return (LOOP_CLIS as readonly string[]).includes(value);
-}
+export { isAgentCli };

@@ -14,7 +14,7 @@ import type {
 } from "./types";
 
 // In-memory state ownership + CRUD wrapped around the JSON store. Same
-// shape as `WorkspacesController` / `LoopProfilesController` — subscribe
+// shape as `WorkspacesController` — subscribe
 // for change notifications, mutations return the new AgentDef and queue a
 // debounced snapshot to disk.
 

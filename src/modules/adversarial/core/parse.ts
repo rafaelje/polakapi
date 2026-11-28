@@ -1,8 +1,7 @@
 // Extract the structured JSON block emitted by each debate pass.
 //
 // Agents echo the example format in prose; we always take the LAST fenced
-// ```json block as the authoritative answer (same lesson learned by
-// `parseReviewVerdict` in /loop).
+// ```json block as the authoritative answer.
 
 import type { DebateAction, PassRole, Severity } from "../types";
 

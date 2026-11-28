@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { defaultModelFor } from "../../shared/agent-cli";
-import { LOOP_CLIS } from "../loop/types";
+import { AGENT_CLIS } from "../../shared/cli/agent-clis";
 
 vi.mock("../adversarial/scheduler/invokers", () => ({
   invokers: {
@@ -14,7 +14,7 @@ import { AdversarialRunner } from "./adversarial-runner";
 
 beforeEach(() => vi.clearAllMocks());
 
-it.each(LOOP_CLIS)("uses the shared default model for a %s operator review", async (cli) => {
+it.each(AGENT_CLIS)("uses the shared default model for a %s operator review", async (cli) => {
   const runner = new AdversarialRunner();
   await expect(
     runner.start({ projectPath: "/repo", baseRef: "main", critic: { cli } }),

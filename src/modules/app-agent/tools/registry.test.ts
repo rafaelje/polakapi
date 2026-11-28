@@ -16,7 +16,7 @@ vi.mock("../../settings/context-mode-preferences", () => ({
 vi.mock("../adversarial-runner", () => ({
   AdversarialRunner: class {},
   AdversarialRunnerError: class extends Error {},
-  isLoopCli: () => true,
+  isAgentCli: () => true,
 }));
 
 import { allTools, createToolRegistry, READONLY_TOOLS } from "./registry";

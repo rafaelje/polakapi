@@ -24,7 +24,7 @@ export interface RunAgentArgs {
   userInput: string;
   timeoutSecs: number;
   effort: string | null;
-  runDirRoot: ".loop" | ".adversarial";
+  runDirRoot: ".adversarial";
 }
 
 export type DiffMode = "committed" | "working";
@@ -82,7 +82,7 @@ export interface CliValidation {
 
 export const invokers: DebateInvokers = {
   runAgent: (args) =>
-    invoke<AgentInvocationResult>("run_loop_agent", args as unknown as Record<string, unknown>),
+    invoke<AgentInvocationResult>("run_agent_oneshot", args as unknown as Record<string, unknown>),
   detectBaseRef: (projectPath) => invoke<string>("git_detect_base_ref", { projectPath }),
   branchDiff: (projectPath, baseRef, paths, mode) =>
     invoke<BranchDiff>("git_branch_diff", { projectPath, baseRef, paths, mode }),
@@ -98,5 +98,5 @@ export const invokers: DebateInvokers = {
   ensureRunPrompt: (projectPath, runId, name) =>
     invoke<void>("adv_ensure_run_prompt", { projectPath, runId, name }),
   validateCli: (slot) =>
-    invoke<CliValidation>("loop_validate_cli_model", { cli: slot.cli, model: slot.model }),
+    invoke<CliValidation>("validate_cli_model", { cli: slot.cli, model: slot.model }),
 };

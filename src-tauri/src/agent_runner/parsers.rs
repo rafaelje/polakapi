@@ -1,6 +1,6 @@
 use super::AgentResult;
 
-pub(crate) fn parse_claude_json(raw: &str) -> Result<AgentResult, String> {
+pub fn parse_claude_json(raw: &str) -> Result<AgentResult, String> {
     let value: serde_json::Value = match serde_json::from_str(raw.trim()) {
         Ok(v) => v,
         Err(e) => {
@@ -39,9 +39,6 @@ pub(crate) fn parse_claude_json(raw: &str) -> Result<AgentResult, String> {
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
 
-    // claude uses `result` for the human-readable error message (e.g. "There's
-    // an issue with the selected model (xxx)..."). If empty, fall back to
-    // `api_error_status`. If that is also missing, a generic message.
     let error = if is_error {
         let detail = if !text.is_empty() {
             text.clone()
@@ -65,7 +62,7 @@ pub(crate) fn parse_claude_json(raw: &str) -> Result<AgentResult, String> {
     })
 }
 
-pub(crate) fn extract_codex_error(stdout: &str) -> Option<String> {
+pub fn extract_codex_error(stdout: &str) -> Option<String> {
     for line in stdout.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
@@ -92,9 +89,6 @@ pub(crate) fn extract_codex_error(stdout: &str) -> Option<String> {
     None
 }
 
-/// Codex sometimes stuffs the raw provider JSON into the `message` field
-/// (`"{\"type\":\"error\",\"status\":400,\"error\":{\"message\":\"...\"}}"`).
-/// Peel that layer off so the user sees the sentence, not the payload.
 pub(super) fn unwrap_nested_json_message(msg: &str) -> String {
     if let Ok(inner) = serde_json::from_str::<serde_json::Value>(msg) {
         if let Some(deep) = inner.pointer("/error/message").and_then(|v| v.as_str()) {
@@ -107,8 +101,6 @@ pub(super) fn unwrap_nested_json_message(msg: &str) -> String {
     msg.to_string()
 }
 
-/// `cursor-agent --output-format json` emits the same envelope shape as
-/// claude but with camelCase usage keys.
 pub(super) fn parse_cursor_json(raw: &str) -> Result<AgentResult, String> {
     let value: serde_json::Value = match serde_json::from_str(raw.trim()) {
         Ok(v) => v,
@@ -159,9 +151,6 @@ pub(super) fn parse_cursor_json(raw: &str) -> Result<AgentResult, String> {
 }
 
 pub(super) fn parse_codex_jsonl(stdout: &str, last_message: &str) -> Result<AgentResult, String> {
-    // codex --json emits a sequence of JSON objects (JSONL). We walk through
-    // them trying to capture the last one that has usage. Tolerant to empty
-    // or non-JSON lines (misc logs).
     let mut tokens_in: Option<u64> = None;
     let mut tokens_out: Option<u64> = None;
     let mut cost_usd: Option<f64> = None;
@@ -184,8 +173,6 @@ pub(super) fn parse_codex_jsonl(stdout: &str, last_message: &str) -> Result<Agen
             session_id = Some(sid.to_string());
         }
 
-        // codex reports usage in `token_count` objects or similar; we cover
-        // several reasonable paths without coupling to an exact version.
         let usage = value
             .get("usage")
             .or_else(|| value.pointer("/msg/usage"))
@@ -220,16 +207,6 @@ pub(super) fn parse_codex_jsonl(stdout: &str, last_message: &str) -> Result<Agen
 }
 
 pub(super) fn parse_opencode_stream(raw: &str) -> Result<AgentResult, String> {
-    // Opencode's real JSONL shape (verified against `opencode run --format json`
-    // at the current CLI version):
-    //   {"type":"step_start", "sessionID": "...", "part": {...}}
-    //   {"type":"text", "sessionID": "...", "part": {"type":"text", "text": "…the agent's answer…"}}
-    //   {"type":"step_finish", "sessionID": "...", "part": {"tokens": {"input": 12860, "output": 17, ...}, "cost": 0.0182}}
-    //
-    // We concatenate every `type=text` part in order (the agent may emit its
-    // reply across multiple text events) and pull tokens/cost from the last
-    // `step_finish`. Older shapes (`role=assistant`, `usage.input_tokens`) are
-    // still accepted as a fallback so downgrades don't silently break.
     let mut text_parts: Vec<String> = Vec::new();
     let mut tokens_in: Option<u64> = None;
     let mut tokens_out: Option<u64> = None;
@@ -274,7 +251,6 @@ pub(super) fn parse_opencode_stream(raw: &str) -> Result<AgentResult, String> {
             }
         }
 
-        // Session id: opencode emits `sessionID` at the root of every event.
         if let Some(sid) = value
             .get("sessionID")
             .or_else(|| value.get("session_id"))
@@ -284,7 +260,6 @@ pub(super) fn parse_opencode_stream(raw: &str) -> Result<AgentResult, String> {
             session_id = Some(sid.to_string());
         }
 
-        // Legacy fallback shape (kept so older CLI versions don't regress).
         let role = value
             .get("role")
             .or_else(|| value.pointer("/message/role"))
@@ -315,8 +290,6 @@ pub(super) fn parse_opencode_stream(raw: &str) -> Result<AgentResult, String> {
     }
 
     if !saw_any {
-        // Not JSONL — opencode may have emitted plain text. Treat stdout as the
-        // agent message so the caller has *something* to parse.
         return Ok(AgentResult {
             text: raw.trim().to_string(),
             tokens_in: None,

@@ -1,5 +1,5 @@
-// Adversarial-window chrome: gate, header, step slot. Mirrors the /loop
-// chrome but simpler — only 3 steps and no resume banner in v1.
+// Adversarial-window chrome: gate, header, step slot. Three-step layout with
+// no resume banner in v1.
 
 import { showToast } from "../../shared/ui/toast";
 import { stringifyError } from "../../shared/errors";

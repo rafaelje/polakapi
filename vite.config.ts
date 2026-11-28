@@ -39,7 +39,6 @@ export default defineConfig(async () => ({
       input: {
         main: resolve(projectRoot, "index.html"),
         settings: resolve(projectRoot, "settings.html"),
-        loop: resolve(projectRoot, "loop.html"),
         sessions: resolve(projectRoot, "sessions.html"),
         adversarial: resolve(projectRoot, "adversarial.html"),
         "code-review": resolve(projectRoot, "code-review.html"),

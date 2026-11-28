@@ -15,7 +15,7 @@ use serde_json::Value;
 use tauri::AppHandle;
 use tauri_plugin_store::StoreExt;
 
-use crate::loop_cli::{run_one_shot, AgentResult};
+use crate::agent_runner::{run_one_shot, AgentResult};
 use crate::platform_command;
 
 const EXPLAIN_TIMEOUT_SECS: u64 = 300;

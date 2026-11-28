@@ -1,4 +1,4 @@
-import { LOOP_CLIS, type LoopCli } from "../../loop/types";
+import { AGENT_CLIS, type AgentCli } from "../../../shared/cli/agent-clis";
 import { normalizePath, pathStartsWith, pathsEqual } from "../../path-comparison";
 import type { CliValidation } from "../scheduler/invokers";
 import {
@@ -313,14 +313,14 @@ function renderSlot(
   cliLabel.textContent = "CLI";
   const cliSelect = document.createElement("select");
   cliSelect.className = "adv-select";
-  for (const cli of LOOP_CLIS) {
+  for (const cli of AGENT_CLIS) {
     const opt = document.createElement("option");
     opt.value = cli;
     opt.textContent = cli;
     if (cli === slot.cli) opt.selected = true;
     cliSelect.appendChild(opt);
   }
-  cliSelect.addEventListener("change", () => onChange(role, { cli: cliSelect.value as LoopCli }));
+  cliSelect.addEventListener("change", () => onChange(role, { cli: cliSelect.value as AgentCli }));
   cliField.append(cliLabel, cliSelect);
 
   // Model input.

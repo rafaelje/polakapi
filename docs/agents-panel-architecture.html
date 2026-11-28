@@ -580,7 +580,7 @@
         <!-- agents flow panel -->
         <rect class="box" x="36" y="56" width="180" height="128" />
         <text x="52" y="80">panel agents flow</text>
-        <text x="52" y="100" class="mono muted small">/loop · /prompts</text>
+        <text x="52" y="100" class="mono muted small">/prompts</text>
         <text x="52" y="115" class="mono muted small">/adversarial review</text>
         <rect x="48" y="128" width="156" height="26" rx="6" fill="none" stroke="#7aa2ff" />
         <text x="60" y="145" class="mono" fill="#7aa2ff">#open-agents /agents</text>
@@ -666,8 +666,7 @@
 
         <!-- legend -->
         <text x="36" y="470" class="small muted">
-          decisión clave: /agents NO abre WebviewWindow como /loop//prompts — necesita saber qué
-          pane está
+          decisión clave: /agents NO abre WebviewWindow como /prompts — necesita saber qué pane está
         </text>
         <text x="36" y="486" class="small muted">
           enfocado en la ventana principal en el momento del click, así que es un overlay in-app
@@ -775,7 +774,6 @@
           </div>
           <div class="mock-sidebar">
             <div class="side-title">agents flow</div>
-            <button class="flow-btn">/loop</button>
             <button class="flow-btn">/prompts</button>
             <button class="flow-btn">/adversarial review</button>
             <button class="flow-btn hot">/agents ←</button>
@@ -864,7 +862,6 @@
         </div>
         <div class="mock-sidebar">
           <div class="side-title">agents flow</div>
-          <button class="flow-btn">/loop</button>
           <button class="flow-btn">/prompts</button>
           <button class="flow-btn">/adversarial review</button>
           <button class="flow-btn">/agents</button>
@@ -933,8 +930,7 @@ Tailwind first; no new Bootstrap. Prefer shadcn/ui components…</textarea
       Validación al guardar: nombre no vacío y ≥1 archivo con contenido. "remove" se deshabilita
       cuando queda un solo archivo. Eliminar un agente desde la lista usa
       <code>confirmModal({ danger: true })</code> existente. Todo persiste en
-      <code>agents.json</code> (snapshot debounced, <code>schemaVersion</code> guard — patrón
-      loop-profiles-store).
+      <code>agents.json</code> (snapshot debounced, <code>schemaVersion</code> guard).
     </p>
 
     <h2>6 · Fases</h2>
