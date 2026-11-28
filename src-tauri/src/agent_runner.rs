@@ -53,9 +53,7 @@ pub async fn run_one_shot(
             invoke_claude(model, cwd, None, user_input, None, None, true, timeout_dur).await
         }
         "codex" => invoke_codex(model, cwd, None, user_input, None, None, true, timeout_dur).await,
-        "opencode" => {
-            invoke_opencode(model, cwd, None, user_input, None, None, timeout_dur).await
-        }
+        "opencode" => invoke_opencode(model, cwd, None, user_input, None, None, timeout_dur).await,
         "cursor" => invoke_cursor(model, cwd, user_input, timeout_dur).await,
         other => Err(format!("unsupported CLI: {other}")),
     }
