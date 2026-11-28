@@ -67,18 +67,45 @@ pub async fn fetch() -> Result<Option<ClaudeAuthoritative>, String> {
         .bearer_auth(&token)
         .header("anthropic-beta", OAUTH_BETA)
         .header("User-Agent", USER_AGENT)
+        .header("Accept", "application/json")
         .send()
         .await
         .map_err(|e| format!("oauth/usage request failed: {e}"))?;
     let status = response.status();
     if !status.is_success() {
-        return Err(format!("oauth/usage returned HTTP {}", status.as_u16()));
+        let retry_after = response
+            .headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse::<u64>().ok());
+        let body = response.text().await.unwrap_or_default();
+        return Err(describe_http_error(status.as_u16(), &body, retry_after));
     }
     let raw: Value = response
         .json()
         .await
         .map_err(|e| format!("oauth/usage parse error: {e}"))?;
     Ok(Some(parse_response(&raw)))
+}
+
+fn describe_http_error(status: u16, body: &str, retry_after: Option<u64>) -> String {
+    match status {
+        401 => "Claude login expired. Run `claude` once to refresh it, then retry.".to_string(),
+        403 if body.contains("user:profile") => {
+            "Claude login is missing the user:profile scope. Run `claude /login` again.".to_string()
+        }
+        403 => {
+            "Claude login was rejected. Run `claude` once to refresh it, then retry.".to_string()
+        }
+        429 => match retry_after {
+            Some(secs) => format!(
+                "Claude usage is rate limited. Retry in {} min.",
+                secs.div_ceil(60)
+            ),
+            None => "Claude usage is rate limited. Retry in a few minutes.".to_string(),
+        },
+        other => format!("oauth/usage returned HTTP {other}"),
+    }
 }
 
 pub(crate) fn parse_response(raw: &Value) -> ClaudeAuthoritative {
@@ -165,56 +192,85 @@ fn numeric_to_seconds(value: f64) -> i64 {
     secs as i64
 }
 
+#[derive(Debug, Clone, PartialEq)]
+struct Credential {
+    access_token: String,
+    /// Unix epoch milliseconds, as Claude Code stores it.
+    expires_at: Option<i64>,
+}
+
+const EXPIRY_MARGIN_MS: i64 = 60_000;
+
 fn read_token() -> Result<Option<String>, String> {
-    let home = platform_command::user_home_dir()
-        .ok_or_else(|| "user home directory is unavailable".to_string())?;
-    let file_path = home.join(".claude/.credentials.json");
-    if let Ok(contents) = std::fs::read_to_string(&file_path) {
-        if let Some(token) = extract_token(&contents) {
-            return Ok(Some(token));
-        }
+    let config_dir = claude_config_dir()?;
+    let mut candidates = Vec::new();
+    if let Ok(contents) = std::fs::read_to_string(config_dir.join(".credentials.json")) {
+        candidates.extend(extract_credential(&contents));
     }
     #[cfg(target_os = "macos")]
     {
-        if let Some(token) = read_from_macos_keychain() {
-            return Ok(Some(token));
+        for service in keychain_service_candidates() {
+            candidates.extend(read_keychain_service(&service));
         }
     }
-    Ok(None)
+    Ok(pick_freshest(candidates, now_millis()).map(|c| c.access_token))
 }
 
-fn extract_token(payload: &str) -> Option<String> {
+fn claude_config_dir() -> Result<std::path::PathBuf, String> {
+    if let Some(dir) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()) {
+        return Ok(std::path::PathBuf::from(dir));
+    }
+    platform_command::user_home_dir()
+        .map(|home| home.join(".claude"))
+        .ok_or_else(|| "user home directory is unavailable".to_string())
+}
+
+// Stale copies are common: Claude Code moved from ~/.claude/.credentials.json
+// to the Keychain, leaving an old file behind. Prefer a token that is still
+// valid, then the one expiring last; an expired token is sent only as a last
+// resort because the server is the final judge.
+fn pick_freshest(candidates: Vec<Credential>, now_ms: i64) -> Option<Credential> {
+    candidates.into_iter().max_by_key(|c| {
+        let expires = c.expires_at.unwrap_or(i64::MIN);
+        (expires > now_ms + EXPIRY_MARGIN_MS, expires)
+    })
+}
+
+fn now_millis() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn extract_credential(payload: &str) -> Option<Credential> {
     let value: Value = serde_json::from_str(payload).ok()?;
-    value
-        .pointer("/claudeAiOauth/accessToken")
+    let oauth = value.get("claudeAiOauth")?;
+    let access_token = oauth
+        .get("accessToken")
         .and_then(Value::as_str)
-        .map(str::to_string)
-}
-
-#[cfg(target_os = "macos")]
-fn read_from_macos_keychain() -> Option<String> {
-    for service in keychain_service_candidates() {
-        if let Some(token) = read_keychain_service(&service) {
-            return Some(token);
-        }
-    }
-    None
+        .filter(|t| !t.is_empty())?
+        .to_string();
+    let expires_at = oauth.get("expiresAt").and_then(Value::as_i64);
+    Some(Credential {
+        access_token,
+        expires_at,
+    })
 }
 
 #[cfg(target_os = "macos")]
 fn keychain_service_candidates() -> Vec<String> {
-    const LEGACY: &str = "Claude Code-credentials";
-    let mut services = Vec::new();
-    if let Some(dir) = std::env::var_os("CLAUDE_CONFIG_DIR") {
-        services.push(scoped_service_name(LEGACY, &dir.to_string_lossy()));
+    const BASE: &str = "Claude Code-credentials";
+    // A custom config dir is a separate profile: never fall back to the
+    // unscoped item, or we would report another account's usage.
+    if let Some(dir) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()) {
+        return vec![scoped_service_name(BASE, &dir.to_string_lossy())];
     }
-    // Also try the default config dir (~/.claude) — Claude Code 2.1+ scopes
-    // by that even when CLAUDE_CONFIG_DIR is unset.
+    let mut services = vec![BASE.to_string()];
     if let Some(home) = platform_command::user_home_dir() {
         let default_dir = home.join(".claude");
-        services.push(scoped_service_name(LEGACY, &default_dir.to_string_lossy()));
+        services.push(scoped_service_name(BASE, &default_dir.to_string_lossy()));
     }
-    services.push(LEGACY.to_string());
     services
 }
 
@@ -232,7 +288,7 @@ fn scoped_service_name(base: &str, config_dir: &str) -> String {
 }
 
 #[cfg(target_os = "macos")]
-fn read_keychain_service(service: &str) -> Option<String> {
+fn read_keychain_service(service: &str) -> Option<Credential> {
     let output = std::process::Command::new("security")
         .args(["find-generic-password", "-s", service, "-w"])
         .output()
@@ -245,7 +301,7 @@ fn read_keychain_service(service: &str) -> Option<String> {
     if trimmed.is_empty() {
         return None;
     }
-    extract_token(trimmed)
+    extract_credential(trimmed)
 }
 
 #[cfg(test)]
@@ -297,10 +353,73 @@ mod tests {
     }
 
     #[test]
-    fn extract_token_reads_claude_ai_oauth_access_token() {
-        let json = r#"{"claudeAiOauth": {"accessToken": "abc", "refreshToken": "r"}}"#;
-        assert_eq!(extract_token(json).as_deref(), Some("abc"));
-        assert_eq!(extract_token("{}"), None);
-        assert_eq!(extract_token("not json"), None);
+    fn extract_credential_reads_token_and_expiry() {
+        let json = r#"{"claudeAiOauth": {"accessToken": "abc", "refreshToken": "r", "expiresAt": 1800000000000}}"#;
+        assert_eq!(
+            extract_credential(json),
+            Some(Credential {
+                access_token: "abc".to_string(),
+                expires_at: Some(1_800_000_000_000),
+            })
+        );
+        assert_eq!(
+            extract_credential(r#"{"claudeAiOauth": {"accessToken": ""}}"#),
+            None
+        );
+        assert_eq!(extract_credential("{}"), None);
+        assert_eq!(extract_credential("not json"), None);
+    }
+
+    fn cred(token: &str, expires_at: Option<i64>) -> Credential {
+        Credential {
+            access_token: token.to_string(),
+            expires_at,
+        }
+    }
+
+    #[test]
+    fn pick_freshest_prefers_valid_token_over_stale_file() {
+        let now = 1_800_000_000_000;
+        let stale_file = cred("file", Some(now - 86_400_000));
+        let keychain = cred("keychain", Some(now + 3_600_000));
+        let picked = pick_freshest(vec![stale_file, keychain], now).unwrap();
+        assert_eq!(picked.access_token, "keychain");
+    }
+
+    #[test]
+    fn pick_freshest_prefers_known_valid_expiry_over_missing_expiry() {
+        let now = 1_800_000_000_000;
+        let picked = pick_freshest(
+            vec![cred("valid", Some(now + 3_600_000)), cred("unknown", None)],
+            now,
+        )
+        .unwrap();
+        assert_eq!(picked.access_token, "valid");
+    }
+
+    #[test]
+    fn pick_freshest_falls_back_to_latest_expired_token() {
+        let now = 1_800_000_000_000;
+        let picked = pick_freshest(
+            vec![
+                cred("older", Some(now - 7_200_000)),
+                cred("newer", Some(now - 60_000)),
+            ],
+            now,
+        )
+        .unwrap();
+        assert_eq!(picked.access_token, "newer");
+        assert_eq!(pick_freshest(Vec::new(), now), None);
+    }
+
+    #[test]
+    fn describe_http_error_gives_actionable_messages() {
+        assert!(describe_http_error(401, "", None).contains("Run `claude`"));
+        assert!(describe_http_error(403, "requires user:profile scope", None).contains("/login"));
+        assert!(describe_http_error(429, "", Some(90)).contains("2 min"));
+        assert_eq!(
+            describe_http_error(500, "", None),
+            "oauth/usage returned HTTP 500"
+        );
     }
 }
