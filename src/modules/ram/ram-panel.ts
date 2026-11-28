@@ -459,8 +459,9 @@ export function mountRamPanel(host: HTMLElement, opts: RamPanelOptions): RamPane
     // ranked again when the user asks for a refresh or reopens the tab.
     const byId = new Map(model.terminals.map((terminal) => [terminal.ptyId, terminal]));
     order = order.filter((id) => byId.has(id));
+    const listedIds = new Set(order);
     for (const terminal of model.terminals) {
-      if (!order.includes(terminal.ptyId)) order.push(terminal.ptyId);
+      if (!listedIds.has(terminal.ptyId)) order.push(terminal.ptyId);
     }
     const listed = order.flatMap((id) => byId.get(id) ?? []);
     const ranked = listed.every((terminal, index) => terminal === model.terminals[index]);
