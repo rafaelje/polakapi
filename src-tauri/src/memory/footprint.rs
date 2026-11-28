@@ -65,10 +65,17 @@ pub(crate) fn responsible_pid(pid: u32) -> Option<u32> {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
     #[test]
-    fn measures_this_process() {
+    fn measures_the_footprint_of_this_process() {
         let bytes = process_bytes(std::process::id(), 1);
         assert!(bytes > 1, "expected a real measurement, got {bytes}");
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn reports_the_resident_size_where_there_is_no_footprint() {
+        assert_eq!(process_bytes(std::process::id(), 4096), 4096);
     }
 
     #[test]
