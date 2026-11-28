@@ -1,3 +1,4 @@
+import { setCliLabel } from "../shared/cli-logos";
 import { ALL_PROFILES, resolveProfile } from "../modules/terminal/cli-registry";
 import {
   createProjectEmptyState,
@@ -122,7 +123,7 @@ export function mountProjectPane(opts: ProjectPaneOptions): ProjectPaneHandle {
       splitControl.classList.remove(`pane-badge--${profile.id}`);
     }
     splitControl.classList.add(`pane-badge--${currentCliId}`);
-    startBtn.textContent = `Start ${profileLabel(currentCliId)}`;
+    setCliLabel(startBtn, currentCliId, `Start ${profileLabel(currentCliId)}`);
     startBtn.title = `Start ${profileLabel(currentCliId)}`;
   };
 

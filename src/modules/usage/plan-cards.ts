@@ -1,3 +1,4 @@
+import { setCliLabel } from "../../shared/cli-logos";
 import { formatTokens } from "./aggregate";
 import {
   CLAUDE_PLANS,
@@ -31,7 +32,7 @@ export function claudeAuthoritativeCard(data: ClaudeAuthoritative, now: number):
   head.className = "usage-plan-head";
   const label = document.createElement("div");
   label.className = "usage-plan-label";
-  label.textContent = "Claude Code — authoritative";
+  setCliLabel(label, "claude", "Claude Code — authoritative");
   const badge = document.createElement("span");
   badge.className = "usage-plan-badge";
   badge.textContent = "/usage";
@@ -117,7 +118,7 @@ export function claudePlanCard(tier: ClaudePlanTier, report: UsageReport): HTMLE
   head.className = "usage-plan-head";
   const label = document.createElement("div");
   label.className = "usage-plan-label";
-  label.textContent = "Claude Code — 5h block";
+  setCliLabel(label, "claude", "Claude Code — 5h block");
   head.append(label, planSelector(tier));
   card.append(head);
 
@@ -152,7 +153,7 @@ export function codexPlanCard(report: UsageReport): HTMLElement {
   const label = document.createElement("div");
   label.className = "usage-plan-label";
   const isLive = report.codexLimits?.source === "live";
-  label.textContent = isLive ? "Codex CLI — authoritative" : "Codex CLI — snapshot";
+  setCliLabel(label, "codex", isLive ? "Codex CLI — authoritative" : "Codex CLI — snapshot");
   const badge = document.createElement("span");
   badge.className = "usage-plan-badge";
   badge.textContent = codexPlanLabel(report.codexLimits);
@@ -198,7 +199,7 @@ export function cursorPlanCard(report: UsageReport): HTMLElement {
   head.className = "usage-plan-head";
   const label = document.createElement("div");
   label.className = "usage-plan-label";
-  label.textContent = "Cursor — plan usage";
+  setCliLabel(label, "cursor", "Cursor — plan usage");
   const badge = document.createElement("span");
   badge.className = "usage-plan-badge";
   badge.textContent = cursorPlanLabel(report.cursorSummary);
@@ -238,7 +239,7 @@ export function geminiPlanCard(report: UsageReport): HTMLElement {
   head.className = "usage-plan-head";
   const label = document.createElement("div");
   label.className = "usage-plan-label";
-  label.textContent = "Gemini CLI — plan quota";
+  setCliLabel(label, "gemini", "Gemini CLI — plan quota");
   const badge = document.createElement("span");
   badge.className = "usage-plan-badge";
   badge.textContent = geminiTierLabel(summary);

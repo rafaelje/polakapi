@@ -1,3 +1,4 @@
+import { setCliLabel } from "../../shared/cli-logos";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { SerializeAddon } from "@xterm/addon-serialize";
@@ -456,7 +457,7 @@ export class TerminalPane {
   private updateCliBadge(cliId: string | undefined): void {
     const profile = resolveProfile(cliId);
     this.badgeEl.className = `pane-badge pane-badge--${profile.id}`;
-    this.badgeEl.textContent = profile.label;
+    setCliLabel(this.badgeEl, profile.id, profile.label);
   }
 
   fit(): void {

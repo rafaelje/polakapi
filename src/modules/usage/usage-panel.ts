@@ -1,3 +1,4 @@
+import { setCliLabel } from "../../shared/cli-logos";
 import { invoke } from "../../shared/tauri/invoke";
 import { loadLayout, queueSave } from "../../shared/persistence/store";
 import { formatTokens, sumLastDays } from "./aggregate";
@@ -323,7 +324,7 @@ function providerRow(
 
   const name = document.createElement("span");
   name.className = "usage-provider";
-  name.textContent = provider;
+  setCliLabel(name, provider, provider);
 
   const value = document.createElement("span");
   value.className = "usage-value";

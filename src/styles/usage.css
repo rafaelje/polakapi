@@ -88,7 +88,7 @@
 }
 
 .usage-chip-gemini .usage-chip-bar-fill {
-  background: color-mix(in srgb, #0ea5e9 85%, transparent);
+  background: color-mix(in srgb, #e04fbe 85%, transparent);
 }
 
 .usage-chip-warning .usage-chip-bar-fill {
@@ -274,7 +274,7 @@
 }
 
 .usage-bar-gemini .usage-bar-fill {
-  background: color-mix(in srgb, #0ea5e9 85%, transparent);
+  background: color-mix(in srgb, #e04fbe 85%, transparent);
 }
 
 .usage-bar-fill.warning {
@@ -430,7 +430,7 @@
   --chart-claude: #d97706;
   --chart-codex: #10a37f;
   --chart-cursor: #8b5cf6;
-  --chart-gemini: #0ea5e9;
+  --chart-gemini: #e04fbe;
   --chart-surface: var(--panel);
   --chart-ink-2: color-mix(in srgb, var(--text) 62%, transparent);
   --chart-grid: color-mix(in srgb, var(--text) 8%, transparent);
@@ -711,4 +711,9 @@
 
 .usage-chart-tooltip-total .usage-chart-tooltip-key {
   background: transparent;
+}
+
+.usage-plan-label .cli-label-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

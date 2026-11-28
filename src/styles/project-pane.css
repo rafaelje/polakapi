@@ -74,6 +74,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 6px;
   border-radius: 6px 0 0 6px;
   font-weight: 650;
 }
@@ -147,16 +148,7 @@
   min-height: 34px;
   display: flex;
   align-items: center;
-  gap: 9px;
-}
-
-.project-toolbar-menu-item[data-cli-id]::before {
-  width: 7px;
-  height: 7px;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: var(--menu-cli-color);
-  content: "";
+  gap: 8px;
 }
 
 .project-toolbar-menu-item[aria-checked="true"]::after {
@@ -183,6 +175,10 @@
 
 .project-toolbar-profile--cursor {
   --menu-cli-color: var(--cli-cursor);
+}
+
+.project-toolbar-profile--gemini {
+  --menu-cli-color: var(--cli-gemini);
 }
 
 @media (max-width: 760px) {

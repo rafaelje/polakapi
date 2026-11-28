@@ -1,3 +1,4 @@
+import { setCliLabel } from "../../shared/cli-logos";
 import {
   CONTEXT_MODE_CLIS,
   loadContextMode,
@@ -90,6 +91,8 @@ export async function mountContextModeSection(opts: ContextModeSectionOptions): 
     );
     cliToggles.push(toggle);
     const row = settingsRow(group, cli.label, cli.enforcement);
+    const heading = row.parentElement?.querySelector("h3");
+    if (heading) setCliLabel(heading, cli.id, cli.label);
     row.append(toggle);
     if (cli.id === "codex") row.append(codexStatus);
   }
