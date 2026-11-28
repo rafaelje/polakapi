@@ -59,7 +59,13 @@ pub(super) async fn invoke_claude(
         .arg("--model")
         .arg(model);
     if read_only {
-        cmd.arg("--allowedTools").arg("Read");
+        // With Read as the only allowed tool no MCP tool can ever be called,
+        // yet a full user config starts about 2 GB of servers per run.
+        cmd.arg("--allowedTools")
+            .arg("Read")
+            .arg("--strict-mcp-config")
+            .arg("--mcp-config")
+            .arg(r#"{"mcpServers":{}}"#);
     }
 
     if let Some(sid) = session_id {

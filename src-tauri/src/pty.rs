@@ -12,9 +12,11 @@ use crate::pty_activity::{ai_cli_basename, AgentPane};
 use crate::shell_integration;
 
 mod environment;
+mod output;
 mod owners;
 
 use environment::configure_terminal_environment;
+use output::OutputQueue;
 
 #[cfg(target_os = "windows")]
 const ALLOWED_SHELL_BASENAMES: &[&str] = &[
@@ -233,32 +235,40 @@ pub fn spawn_session(
     });
     store.insert_session(id.clone(), session.clone());
 
+    let queue = Arc::new(OutputQueue::default());
+    std::thread::spawn({
+        let queue = queue.clone();
+        move || {
+            let mut buf = [0u8; 8192];
+            while let Ok(n) = reader.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                queue.push(&buf[..n]);
+            }
+            queue.close();
+        }
+    });
+
     let id_for_thread = id.clone();
     let app_for_thread = app.clone();
     let store_for_thread = store.clone();
     let session_for_thread = session;
     std::thread::spawn(move || {
-        let mut buf = [0u8; 4096];
         let mut pending: Vec<u8> = Vec::with_capacity(64);
-        loop {
-            match reader.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => {
-                    pending.extend_from_slice(&buf[..n]);
-                    let chunk = drain_valid_utf8(&mut pending);
-                    if !chunk.is_empty() {
-                        let offset = session_for_thread.replay.lock().push(&chunk);
-                        let _ = app_for_thread.emit(
-                            "pty:data",
-                            PtyDataPayload {
-                                id: id_for_thread.clone(),
-                                data: chunk,
-                                offset,
-                            },
-                        );
-                    }
-                }
-                Err(_) => break,
+        while let Some(batch) = queue.next_batch() {
+            pending.extend_from_slice(&batch);
+            let chunk = drain_valid_utf8(&mut pending);
+            if !chunk.is_empty() {
+                let offset = session_for_thread.replay.lock().push(&chunk);
+                let _ = app_for_thread.emit(
+                    "pty:data",
+                    PtyDataPayload {
+                        id: id_for_thread.clone(),
+                        data: chunk,
+                        offset,
+                    },
+                );
             }
         }
         if !pending.is_empty() {
@@ -395,57 +405,31 @@ fn configure_capture_environment(
     cmd.env_remove(LEGACY_CAPTURE_HELPER_ENV);
 }
 
-/// Drains the longest valid UTF-8 prefix from `buf` and returns it as a String.
-/// Any trailing partial code-point bytes remain in `buf` for the next chunk.
+/// Drains `buf` as text, replacing each invalid byte with U+FFFD. A code point
+/// cut short at the end stays in `buf` until the next chunk completes it.
 fn drain_valid_utf8(buf: &mut Vec<u8>) -> String {
-    match std::str::from_utf8(buf) {
-        Ok(s) => {
-            let out = s.to_owned();
-            buf.clear();
-            out
-        }
-        Err(e) => {
-            let valid_up_to = e.valid_up_to();
-            if valid_up_to == 0 {
-                // Either the partial codepoint sits at index 0 with more bytes expected,
-                // or we have an actually-invalid byte. If the partial fits a multi-byte
-                // start, wait for more bytes; otherwise drop one byte as replacement.
-                if let Some(first) = buf.first().copied() {
-                    let needed = utf8_first_byte_width(first);
-                    if needed > 0 && buf.len() < needed {
-                        return String::new();
-                    }
-                }
-                let bad = buf.remove(0);
-                return char::REPLACEMENT_CHARACTER.to_string()
-                    + &drain_valid_utf8_after_bad(buf, bad);
+    let mut out = String::with_capacity(buf.len());
+    let mut done = 0;
+    while done < buf.len() {
+        match std::str::from_utf8(&buf[done..]) {
+            Ok(text) => {
+                out.push_str(text);
+                done = buf.len();
             }
-            let out = std::str::from_utf8(&buf[..valid_up_to])
-                .expect("validated")
-                .to_owned();
-            buf.drain(..valid_up_to);
-            out
+            Err(error) => {
+                let valid = done + error.valid_up_to();
+                out.push_str(std::str::from_utf8(&buf[done..valid]).expect("validated"));
+                done = valid;
+                if error.error_len().is_none() {
+                    break;
+                }
+                out.push(char::REPLACEMENT_CHARACTER);
+                done += 1;
+            }
         }
     }
-}
-
-fn drain_valid_utf8_after_bad(buf: &mut Vec<u8>, _bad: u8) -> String {
-    // After dropping one byte, retry the drain — recursive call is bounded by buf length.
-    drain_valid_utf8(buf)
-}
-
-fn utf8_first_byte_width(b: u8) -> usize {
-    if b < 0x80 {
-        1
-    } else if b & 0xE0 == 0xC0 {
-        2
-    } else if b & 0xF0 == 0xE0 {
-        3
-    } else if b & 0xF8 == 0xF0 {
-        4
-    } else {
-        0
-    }
+    buf.drain(..done);
+    out
 }
 
 #[cfg(test)]
@@ -480,6 +464,25 @@ mod tests {
         let out = drain_valid_utf8(&mut buf);
         assert_eq!(out, "hi");
         assert_eq!(buf, vec![0xC3]);
+    }
+
+    #[test]
+    fn an_invalid_byte_does_not_hold_back_what_follows() {
+        let mut buf = b"ab\xFFcd\xC3".to_vec();
+        assert_eq!(drain_valid_utf8(&mut buf), "ab\u{FFFD}cd");
+        assert_eq!(buf, vec![0xC3]);
+        buf.push(b'x');
+        assert_eq!(drain_valid_utf8(&mut buf), "\u{FFFD}x");
+        assert!(buf.is_empty());
+    }
+
+    #[test]
+    fn a_large_run_of_invalid_bytes_is_replaced_byte_by_byte() {
+        let mut buf = vec![0xFF; 1024 * 1024];
+        let out = drain_valid_utf8(&mut buf);
+        assert_eq!(out.chars().count(), 1024 * 1024);
+        assert!(out.chars().all(|c| c == char::REPLACEMENT_CHARACTER));
+        assert!(buf.is_empty());
     }
 
     #[test]

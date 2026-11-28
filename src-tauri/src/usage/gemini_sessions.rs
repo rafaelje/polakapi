@@ -1,7 +1,10 @@
+use parking_lot::Mutex;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
+use super::file_cache::FileCache;
 use super::time::{as_u64, date_from_iso, unknown_date};
 use super::{home_dir, TokenTotals};
 
@@ -21,17 +24,29 @@ use super::{home_dir, TokenTotals};
 // mapping the recomputed total equals Gemini's `totalTokenCount`.
 
 type MessageKey = (String, String);
+/// The messages one session file ends up with, each with its day and tokens.
+type FileMessages = Vec<(MessageKey, (String, TokenTotals))>;
 
 pub(super) fn collect_gemini_from_default() -> Result<BTreeMap<String, TokenTotals>, String> {
+    static CACHE: OnceLock<Mutex<FileCache<FileMessages>>> = OnceLock::new();
     let home = match std::env::var_os("GEMINI_CLI_HOME").filter(|v| !v.is_empty()) {
         Some(dir) => PathBuf::from(dir),
         None => home_dir()?,
     };
-    collect_gemini_from_dir(&home.join(".gemini/tmp"))
+    let mut cache = CACHE.get_or_init(Default::default).lock();
+    gemini_from_dir(&home.join(".gemini/tmp"), &mut cache)
 }
 
+#[cfg(test)]
 pub(crate) fn collect_gemini_from_dir(
     root: &Path,
+) -> Result<BTreeMap<String, TokenTotals>, String> {
+    gemini_from_dir(root, &mut FileCache::default())
+}
+
+fn gemini_from_dir(
+    root: &Path,
+    cache: &mut FileCache<FileMessages>,
 ) -> Result<BTreeMap<String, TokenTotals>, String> {
     if !root.exists() {
         return Ok(BTreeMap::new());
@@ -45,13 +60,17 @@ pub(crate) fn collect_gemini_from_dir(
             collect_session_files(&chats, true, &mut files);
         }
     }
-    let mut messages: HashMap<MessageKey, (String, TokenTotals)> = HashMap::new();
-    for path in files {
-        parse_session_file(&path, &mut messages);
+    cache.sync(&files, |_| true, parse_session_file);
+    // A message copied into a later file replaces the earlier copy.
+    let mut messages: HashMap<&MessageKey, &(String, TokenTotals)> = HashMap::new();
+    for (file, _) in cache.values(&files) {
+        for (key, message) in file {
+            messages.insert(key, message);
+        }
     }
     let mut days: BTreeMap<String, TokenTotals> = BTreeMap::new();
     for (date, tokens) in messages.into_values() {
-        days.entry(date).or_default().add(&tokens);
+        days.entry(date.clone()).or_default().add(tokens);
     }
     Ok(days)
 }
@@ -87,7 +106,13 @@ fn collect_session_files(dir: &Path, top_level: bool, files: &mut Vec<PathBuf>) 
     }
 }
 
-fn parse_session_file(path: &Path, messages: &mut HashMap<MessageKey, (String, TokenTotals)>) {
+fn parse_session_file(path: &Path) -> FileMessages {
+    let mut messages = HashMap::new();
+    read_session_file(path, &mut messages);
+    messages.into_iter().collect()
+}
+
+fn read_session_file(path: &Path, messages: &mut HashMap<MessageKey, (String, TokenTotals)>) {
     let Ok(contents) = std::fs::read_to_string(path) else {
         return;
     };
