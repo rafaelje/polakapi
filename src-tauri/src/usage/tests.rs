@@ -296,3 +296,72 @@ fn date_from_iso_rejects_malformed_input() {
     assert_eq!(date_from_iso("not-a-date"), None);
     assert_eq!(date_from_iso("abcd-ef-ghTxx:yy:zz"), None);
 }
+
+#[test]
+fn gemini_token_mapping_matches_total_token_count() {
+    let tokens = gemini_tokens(&json!({
+        "input": 1000, "output": 200, "cached": 600, "thoughts": 50, "tool": 10, "total": 1260
+    }));
+    assert_eq!(tokens.input, 410);
+    assert_eq!(tokens.cache_read, 600);
+    assert_eq!(tokens.output, 250);
+    assert_eq!(tokens.reasoning, 50);
+    assert_eq!(tokens.total, 1260);
+}
+
+#[test]
+fn gemini_reads_json_and_jsonl_and_dedupes_resumed_sessions() {
+    let temp = tempfile::tempdir().unwrap();
+    let chats = temp.path().join("polakapi").join("chats");
+    std::fs::create_dir_all(chats.join("parent-session")).unwrap();
+    let message = |id: &str, ts: &str, tokens: Value| json!({ "id": id, "timestamp": ts, "type": "gemini", "content": "", "tokens": tokens });
+    let t = |input: u64, output: u64| json!({ "input": input, "output": output, "cached": 0, "total": input + output });
+
+    // Legacy JSON document (v0.35).
+    std::fs::write(
+        chats.join("session-2026-08-15T10-00-aaaaaaaa.json"),
+        json!({
+            "sessionId": "s1",
+            "messages": [
+                { "id": "u1", "timestamp": "2026-08-15T10:00:00.000Z", "type": "user", "content": "hi" },
+                message("m1", "2026-08-15T10:00:01.000Z", t(100, 10)),
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    // The same session resumed by a JSONL CLI: m1 copied again, m2 appended
+    // first without tokens and then re-appended with them, plus control lines
+    // and a half-written tail.
+    let resumed = chats.join("session-2026-08-15T10-00-aaaaaaaa.jsonl");
+    write_lines(
+        &resumed,
+        &[
+            json!({ "sessionId": "s1", "startTime": "2026-08-15T10:00:00.000Z" }),
+            message("m1", "2026-08-15T10:00:01.000Z", t(100, 10)),
+            json!({ "id": "m2", "timestamp": "2026-08-16T09:00:00.000Z", "type": "gemini", "content": "", "tokens": null }),
+            message("m2", "2026-08-16T09:00:00.000Z", t(40, 2)),
+            json!({ "$set": { "lastUpdated": "2026-08-16T09:00:01.000Z" } }),
+            json!({ "$rewindTo": "m1" }),
+        ],
+    );
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&resumed)
+        .unwrap();
+    write!(file, "{{\"id\":\"m3\",\"type\":\"gem").unwrap();
+
+    // Subagent session in a nested folder.
+    write_lines(
+        &chats.join("parent-session").join("child.jsonl"),
+        &[
+            json!({ "sessionId": "child" }),
+            message("m1", "2026-08-16T09:30:00.000Z", t(5, 5)),
+        ],
+    );
+
+    let days = collect_gemini_from_dir(temp.path()).unwrap();
+    assert_eq!(days.get("2026-08-15").unwrap().total, 110);
+    assert_eq!(days.get("2026-08-16").unwrap().total, 42 + 10);
+}

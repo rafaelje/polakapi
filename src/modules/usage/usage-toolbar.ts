@@ -2,11 +2,11 @@ import { invoke } from "../../shared/tauri/invoke";
 import { loadLayout } from "../../shared/persistence/store";
 import { claudePlan, type ClaudePlanTier, type CodexRateWindow, type UsageReport } from "./types";
 
-// Two brand-marked chips pinned to the toolbar: brand glyph + a thin
-// progress bar (session window) + inline text "58% 5h · 41% wk". Reads
+// Brand-marked chips pinned to the toolbar (Claude, Codex, Cursor, Gemini):
+// brand glyph + a thin progress bar + inline text "58% 5h · 41% wk". Reads
 // the same `usage_summary` command as the panel and polls every REFRESH_MS
 // while the window is visible. Clicking a chip triggers an on-demand
-// refresh (single call, both chips update).
+// refresh (single call, every chip updates).
 
 const REFRESH_MS = 60_000;
 
@@ -55,7 +55,7 @@ export function mountUsageToolbar(opts: UsageToolbarOptions): UsageToolbarHandle
     if (disposed) return;
     if (layout.claudePlanTier) {
       planTier = layout.claudePlanTier;
-      if (lastReport) render(claude, codex, cursor, lastReport, planTier);
+      if (lastReport) render(chips(), lastReport, planTier);
     }
   });
 
@@ -69,7 +69,7 @@ export function mountUsageToolbar(opts: UsageToolbarOptions): UsageToolbarHandle
       });
       if (disposed) return;
       lastReport = report;
-      render(claude, codex, cursor, report, planTier);
+      render(chips(), report, planTier);
     } catch {
       // Network hiccups shouldn't disturb the toolbar — next tick retries.
     } finally {
@@ -84,6 +84,7 @@ export function mountUsageToolbar(opts: UsageToolbarOptions): UsageToolbarHandle
     claude.root.classList.toggle("usage-chip-busy", busy);
     codex.root.classList.toggle("usage-chip-busy", busy);
     cursor.root.classList.toggle("usage-chip-busy", busy);
+    gemini.root.classList.toggle("usage-chip-busy", busy);
   };
 
   const onChipClick = (): void => {
@@ -92,6 +93,8 @@ export function mountUsageToolbar(opts: UsageToolbarOptions): UsageToolbarHandle
   const claude = createChip(host, "claude", claudeGlyphSvg(), onChipClick);
   const codex = createChip(host, "codex", codexGlyphSvg(), onChipClick);
   const cursor = createChip(host, "cursor", cursorGlyphSvg(), onChipClick);
+  const gemini = createChip(host, "gemini", geminiGlyphSvg(), onChipClick);
+  const chips = (): Chips => ({ claude, codex, cursor, gemini });
 
   const startTimer = (): void => {
     if (timer !== null) return;
@@ -125,7 +128,7 @@ export function mountUsageToolbar(opts: UsageToolbarOptions): UsageToolbarHandle
 
 function createChip(
   host: HTMLElement,
-  provider: "claude" | "codex" | "cursor",
+  provider: "claude" | "codex" | "cursor" | "gemini",
   glyph: SVGSVGElement,
   onClick: () => void,
 ): ChipHandle {
@@ -194,19 +197,21 @@ function percentSpan(percent: number | null, unit: string): HTMLElement {
   return wrap;
 }
 
-function render(
-  claude: ChipHandle,
-  codex: ChipHandle,
-  cursor: ChipHandle,
-  report: UsageReport,
-  planTier: ClaudePlanTier,
-): void {
-  const claudeState = pickClaude(report, planTier);
-  const codexState = pickCodex(report);
-  const cursorState = pickCursor(report);
-  claude.setState(claudeState.state, claudeState.tooltip);
-  codex.setState(codexState.state, codexState.tooltip);
-  cursor.setState(cursorState.state, cursorState.tooltip);
+interface Chips {
+  claude: ChipHandle;
+  codex: ChipHandle;
+  cursor: ChipHandle;
+  gemini: ChipHandle;
+}
+
+function render(chips: Chips, report: UsageReport, planTier: ClaudePlanTier): void {
+  const picks: [ChipHandle, Pick][] = [
+    [chips.claude, pickClaude(report, planTier)],
+    [chips.codex, pickCodex(report)],
+    [chips.cursor, pickCursor(report)],
+    [chips.gemini, pickGemini(report)],
+  ];
+  for (const [chip, pick] of picks) chip.setState(pick.state, pick.tooltip);
 }
 
 interface Pick {
@@ -280,6 +285,23 @@ function pickCursor(report: UsageReport): Pick {
       weeklyUnit: "mo",
     },
     tooltip: `Cursor · plan ${fmt(plan.usedPercent)}` + (suffix ? ` · ${suffix}` : ""),
+  };
+}
+
+function pickGemini(report: UsageReport): Pick {
+  const summary = report.geminiSummary;
+  // Models are sorted most used first, so the first one is the limit that bites.
+  const top = summary?.available ? summary.models[0] : undefined;
+  if (!top) {
+    return {
+      state: { session: null, weekly: null, layout: "weekly-only", weeklyUnit: "day" },
+      tooltip: `Gemini — ${summary?.message ?? "no plan data yet"}`,
+    };
+  }
+  const suffix = top.resetsAt ? resetSuffix(top.resetsAt, report.nowSeconds) : null;
+  return {
+    state: { session: null, weekly: top.usedPercent, layout: "weekly-only", weeklyUnit: "day" },
+    tooltip: `Gemini · ${top.modelId} ${fmt(top.usedPercent)}` + (suffix ? ` · ${suffix}` : ""),
   };
 }
 
@@ -373,6 +395,45 @@ function cursorGlyphSvg(): SVGSVGElement {
   svg.append(rect, cube);
   return svg;
 }
+
+// Gemini mark: four-pointed sparkle in a blue-to-cyan gradient.
+// Approximation — reads as the Gemini logo at 14px without licensed art.
+function geminiGlyphSvg(): SVGSVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "14");
+  svg.setAttribute("height", "14");
+  svg.setAttribute("aria-hidden", "true");
+  const gradient = document.createElementNS(ns, "linearGradient");
+  const id = `gemini-glyph-${++geminiGlyphCounter}`;
+  gradient.id = id;
+  gradient.setAttribute("x1", "0");
+  gradient.setAttribute("y1", "1");
+  gradient.setAttribute("x2", "1");
+  gradient.setAttribute("y2", "0");
+  for (const [offset, color] of [
+    ["0", "#4f7df5"],
+    ["1", "#0ea5e9"],
+  ]) {
+    const stop = document.createElementNS(ns, "stop");
+    stop.setAttribute("offset", offset);
+    stop.setAttribute("stop-color", color);
+    gradient.append(stop);
+  }
+  const defs = document.createElementNS(ns, "defs");
+  defs.append(gradient);
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute(
+    "d",
+    "M12 1 C12.9 7.2 16.8 11.1 23 12 C16.8 12.9 12.9 16.8 12 23 C11.1 16.8 7.2 12.9 1 12 C7.2 11.1 11.1 7.2 12 1 Z",
+  );
+  path.setAttribute("fill", `url(#${id})`);
+  svg.append(defs, path);
+  return svg;
+}
+
+let geminiGlyphCounter = 0;
 
 // OpenAI/Codex mark: dark rounded square with a simplified stylized swirl.
 // Approximation — kept as a dark chip that reads as "the other one" next

@@ -87,6 +87,10 @@
   background: color-mix(in srgb, #8b5cf6 85%, transparent);
 }
 
+.usage-chip-gemini .usage-chip-bar-fill {
+  background: color-mix(in srgb, #0ea5e9 85%, transparent);
+}
+
 .usage-chip-warning .usage-chip-bar-fill {
   background: color-mix(in srgb, #f59e0b 92%, transparent);
 }
@@ -269,6 +273,10 @@
   background: color-mix(in srgb, #8b5cf6 85%, transparent);
 }
 
+.usage-bar-gemini .usage-bar-fill {
+  background: color-mix(in srgb, #0ea5e9 85%, transparent);
+}
+
 .usage-bar-fill.warning {
   background: color-mix(in srgb, #f59e0b 85%, transparent);
 }
@@ -422,6 +430,7 @@
   --chart-claude: #d97706;
   --chart-codex: #10a37f;
   --chart-cursor: #8b5cf6;
+  --chart-gemini: #0ea5e9;
   --chart-surface: var(--panel);
   --chart-ink-2: color-mix(in srgb, var(--text) 62%, transparent);
   --chart-grid: color-mix(in srgb, var(--text) 8%, transparent);
@@ -554,6 +563,10 @@
 
 .usage-chart-cursor {
   --series: var(--chart-cursor);
+}
+
+.usage-chart-gemini {
+  --series: var(--chart-gemini);
 }
 
 .usage-chart-stop {

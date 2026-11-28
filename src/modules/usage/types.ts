@@ -12,12 +12,14 @@ export interface DailyBucket {
   claude: TokenTotals;
   codex: TokenTotals;
   cursor: TokenTotals;
+  gemini: TokenTotals;
 }
 
 export interface ProviderTotals {
   claude: TokenTotals;
   codex: TokenTotals;
   cursor: TokenTotals;
+  gemini: TokenTotals;
 }
 
 export interface UsageWarning {
@@ -67,6 +69,21 @@ export interface CursorSummary {
   api: CursorWindow | null;
 }
 
+export interface GeminiModelQuota {
+  modelId: string;
+  usedPercent: number;
+  resetsAt: number | null;
+}
+
+export interface GeminiSummary {
+  /** False when the account has no Gemini CLI quota; `message` says why. */
+  available: boolean;
+  message: string | null;
+  tier: string | null;
+  /** Most used model first. */
+  models: GeminiModelQuota[];
+}
+
 export interface UsageReport {
   daily: DailyBucket[];
   totals: ProviderTotals;
@@ -75,6 +92,7 @@ export interface UsageReport {
   claudeBlock: ClaudeBlock | null;
   claudeAuthoritative: ClaudeAuthoritative | null;
   cursorSummary: CursorSummary | null;
+  geminiSummary: GeminiSummary | null;
   nowSeconds: number;
 }
 

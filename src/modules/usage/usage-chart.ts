@@ -5,12 +5,13 @@ import type { DailyBucket, TokenTotals } from "./types";
 // zero), one 2px monotone line per CLI with a soft area wash, direct labels at
 // the line ends, and a crosshair + tooltip that snaps to the nearest day.
 
-export type ChartProvider = "claude" | "codex" | "cursor";
+export type ChartProvider = "claude" | "codex" | "cursor" | "gemini";
 
 export const CHART_SERIES: ReadonlyArray<{ id: ChartProvider; label: string }> = [
   { id: "claude", label: "Claude" },
   { id: "codex", label: "Codex" },
   { id: "cursor", label: "Cursor" },
+  { id: "gemini", label: "Gemini" },
 ];
 
 export interface ChartDay {
@@ -62,6 +63,7 @@ export function buildChartDays(
         claude: bucket?.claude ?? ZERO,
         codex: bucket?.codex ?? ZERO,
         cursor: bucket?.cursor ?? ZERO,
+        gemini: bucket?.gemini ?? ZERO,
       },
     });
   }
