@@ -13,6 +13,7 @@ import {
   reloadAllPanes,
 } from "../modules/terminal/terminal-batch";
 import { openInEditor, openInShell, revealFolder } from "../modules/workspaces/open-external";
+import { preferredEditor } from "../modules/settings/editor-preferences";
 import { clearProjectContextData } from "../modules/context-mode/project-data";
 import { WorkspacesController } from "../modules/workspaces/state/workspaces-controller";
 import {
@@ -267,7 +268,7 @@ export async function bootstrapWorkspaces(
         void revealFolder(path);
       },
       onOpenInEditor: (path) => {
-        void openInEditor(path);
+        void preferredEditor().then((editor) => openInEditor(path, editor));
       },
       onOpenInShell: (path) => {
         void openInShell(path);

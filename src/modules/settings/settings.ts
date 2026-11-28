@@ -3,7 +3,8 @@ import { isPermissionGranted, requestPermission } from "@tauri-apps/plugin-notif
 import { invoke, InvokeError } from "../../shared/tauri/invoke";
 import { loadPreferences, savePreferences, type NotificationPreferences } from "./preferences";
 import { deliverNotification, runNotificationCommand } from "./notifications";
-import { settingsRow, settingsToggle } from "./controls";
+import { settingsRow, settingsSelect, settingsToggle } from "./controls";
+import { EDITOR_OPTIONS, loadEditor, normalizeEditor, saveEditor } from "./editor-preferences";
 import { mountContextModeSection } from "./context-mode-section";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -291,6 +292,23 @@ async function start(): Promise<void> {
     "Receives POLAKAPI_NOTIFICATION_TITLE, POLAKAPI_NOTIFICATION_BODY, and POLAKAPI_NOTIFICATION_EVENT. Commands run with your account’s access and stop after 10 seconds.";
   command.setAttribute("aria-describedby", commandHelp.id);
   commandControls.append(command, commandTest, commandHelp);
+
+  try {
+    const editor = await loadEditor();
+    row(
+      "Editor",
+      "Used by Open in IDE and when opening files from terminal links. The command must be on your PATH.",
+    ).append(
+      settingsSelect("Editor", EDITOR_OPTIONS, editor, (value) =>
+        action(async () => {
+          await saveEditor(normalizeEditor(value));
+          status.textContent = "";
+        }),
+      ),
+    );
+  } catch (error) {
+    status.textContent = `Could not load editor settings: ${String(error)}`;
+  }
 
   wireSectionNav(host);
   // A store failure here must not take the whole settings window down with it.

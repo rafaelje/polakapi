@@ -251,6 +251,6 @@ pub fn open_url(url: String) -> Result<(), String> {
 /// Opens a local path clicked in a terminal: directories in the file manager,
 /// files in the editor.
 #[tauri::command]
-pub fn open_local_path(path: String) -> Result<(), String> {
-    crate::open::open_local_path(&path)
+pub fn open_local_path(path: String, editor: Option<String>) -> Result<(), String> {
+    crate::open::open_local_path(&path, editor.as_deref())
 }

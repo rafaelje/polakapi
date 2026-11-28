@@ -1,5 +1,6 @@
 import type { ILink, ILinkProvider, Terminal } from "@xterm/xterm";
 import { invoke } from "../../shared/tauri/invoke";
+import { preferredEditor } from "../settings/editor-preferences";
 
 // Link handling for terminal panes. The webview cannot window.open() (Tauri
 // blocks it), so every activation routes through Rust: http(s) URLs to the
@@ -76,10 +77,10 @@ export function isPrimaryClick(event: MouseEvent): boolean {
   return event.button === 0;
 }
 
-export function openLinkTarget(target: TerminalLinkTarget): Promise<void> {
-  return target.kind === "url"
-    ? invoke<void>("open_url", { url: target.url })
-    : invoke<void>("open_local_path", { path: target.path });
+export async function openLinkTarget(target: TerminalLinkTarget): Promise<void> {
+  if (target.kind === "url") return invoke<void>("open_url", { url: target.url });
+  const editor = await preferredEditor();
+  return invoke<void>("open_local_path", { path: target.path, editor: editor ?? null });
 }
 
 /** Classify-and-open; silently ignores text that is not an openable link. */
