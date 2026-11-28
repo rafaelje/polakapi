@@ -681,6 +681,12 @@
   color: #6a6a6a;
 }
 
+/* Instant label read off the screen, until the AI summary replaces it. */
+.ws-terminal-summary.is-provisional {
+  color: #8a8f99;
+  font-style: italic;
+}
+
 .ws-terminal-item.pending .ws-terminal-summary {
   animation: ws-terminal-summary-pending 1.2s ease-in-out infinite;
 }

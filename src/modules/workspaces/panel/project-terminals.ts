@@ -13,6 +13,8 @@ export interface ProjectTerminalItem {
   cliId: string;
   label: string;
   summary: string | null;
+  /** The summary is a quick local label until the AI one arrives. */
+  provisional?: boolean;
   pending: boolean;
   /** Output is flowing; shows the loading spinner on this terminal. */
   working: boolean;
@@ -84,6 +86,7 @@ export function mountProjectTerminals(opts: ProjectTerminalsOptions): () => void
     text.className = "ws-terminal-summary";
     text.textContent = item.summary ?? item.label;
     text.classList.toggle("is-fallback", item.summary === null);
+    text.classList.toggle("is-provisional", item.provisional === true);
     const state = terminalItemState(item);
     const indicator = document.createElement("span");
     indicator.className = "ws-terminal-status";

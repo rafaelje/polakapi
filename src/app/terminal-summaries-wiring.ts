@@ -23,8 +23,8 @@ export function wireTerminalSummaries(opts: TerminalSummariesWiringOptions): () 
     livePanes: () => router.livePanes(),
     readScreen: (paneId, maxLines) =>
       router.findPaneById(paneId)?.pane.readScreen(maxLines) ?? null,
-    summarize: (terminal, screen) =>
-      invoke<string>("terminal_summarize", { terminal, screen }, { toastOnError: false }),
+    summarize: (request) =>
+      invoke<string>("terminal_summarize", { ...request }, { toastOnError: false }),
   });
 
   const focusPane = (projectId: ProjectId, paneId: string, attempt = 0): void => {
@@ -43,6 +43,9 @@ export function wireTerminalSummaries(opts: TerminalSummariesWiringOptions): () 
     source: summaries,
     onSelect: (projectId, paneId) => focusPane(projectId, paneId),
   });
+
+  router.setTabSummaries((paneId) => summaries.summaryFor(paneId));
+  const unsubscribeTabs = summaries.on((projectId) => router.getById(projectId)?.views.refresh());
 
   const unsubscribeRouter = router.on((event) => {
     if (event.type === "panes-changed" || event.type === "counts-changed") summaries.sync();
@@ -71,6 +74,8 @@ export function wireTerminalSummaries(opts: TerminalSummariesWiringOptions): () 
     unwatch?.();
     unsubscribeOutput();
     unsubscribeRouter();
+    unsubscribeTabs();
+    router.setTabSummaries(null);
     unmountList();
     summaries.dispose();
   };

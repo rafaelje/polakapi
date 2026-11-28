@@ -1,9 +1,31 @@
 use portable_pty::CommandBuilder;
 
+/// Markers a running Claude Code session sets for its own children. When
+/// polakapi itself was started from inside Claude Code they would leak into
+/// every terminal, and a `claude` started there would treat itself as a child
+/// session: no transcript saved, wrong session id. Settings such as
+/// CLAUDE_CONFIG_DIR are user configuration and stay.
+const CLAUDE_SESSION_MARKERS: &[&str] = &[
+    "CLAUDECODE",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CODE_CHILD_SESSION",
+    "CLAUDE_CODE_SESSION_ATTENDED",
+    "CLAUDE_CODE_CHILD_NOTES_DIR",
+    "CLAUDE_CODE_MESSAGING_SOCKET",
+    "CLAUDE_CODE_MESSAGING_TOKEN",
+    "CLAUDE_CODE_EXECPATH",
+    "CLAUDE_PID",
+    "CLAUDE_EFFORT",
+];
+
 pub(super) fn configure_terminal_environment(cmd: &mut CommandBuilder) {
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
     cmd.env_remove("NO_COLOR");
+    for marker in CLAUDE_SESSION_MARKERS {
+        cmd.env_remove(marker);
+    }
 
     #[cfg(unix)]
     if cmd.get_env("LANG").is_none_or(|value| value.is_empty()) {
@@ -18,6 +40,25 @@ pub(super) fn configure_terminal_environment(cmd: &mut CommandBuilder) {
 mod tests {
     use super::*;
     use std::ffi::OsStr;
+
+    #[test]
+    fn terminals_do_not_inherit_a_parent_claude_session() {
+        let mut cmd = CommandBuilder::new("zsh");
+        cmd.env("CLAUDE_CODE_CHILD_SESSION", "1");
+        cmd.env("CLAUDECODE", "1");
+        cmd.env("CLAUDE_CODE_SESSION_ID", "parent");
+        cmd.env("CLAUDE_CONFIG_DIR", "/custom/claude");
+
+        configure_terminal_environment(&mut cmd);
+
+        assert_eq!(cmd.get_env("CLAUDE_CODE_CHILD_SESSION"), None);
+        assert_eq!(cmd.get_env("CLAUDECODE"), None);
+        assert_eq!(cmd.get_env("CLAUDE_CODE_SESSION_ID"), None);
+        assert_eq!(
+            cmd.get_env("CLAUDE_CONFIG_DIR"),
+            Some(OsStr::new("/custom/claude"))
+        );
+    }
 
     #[test]
     fn terminal_environment_enables_color_output() {

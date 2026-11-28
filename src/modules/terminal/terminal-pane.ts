@@ -316,7 +316,11 @@ export class TerminalPane {
   readScreen(maxLines = 80): string {
     const buffer = this.term.buffer.active;
     const lines: string[] = [];
-    for (let i = 0; i < buffer.length; i += 1) {
+    // Trailing blank rows can only fill the viewport, so rows above the last
+    // `maxLines + rows` never reach the result; skipping them keeps this cheap
+    // on a long scrollback.
+    const start = Math.max(0, buffer.length - maxLines - this.term.rows);
+    for (let i = start; i < buffer.length; i += 1) {
       lines.push(buffer.getLine(i)?.translateToString(true) ?? "");
     }
     while (lines.length > 0 && lines[lines.length - 1].trim() === "") lines.pop();

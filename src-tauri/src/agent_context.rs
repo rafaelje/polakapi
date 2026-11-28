@@ -1,3 +1,4 @@
+mod activity;
 mod identity;
 mod process;
 mod transcript;
@@ -239,6 +240,23 @@ fn find_agent(
         .into_iter()
         .find(|pane| pane.pty_id == pty_id)
         .ok_or_else(|| format!("no running agent for pane {pty_id}"))
+}
+
+/// What a Claude pane's session is working on, read from its transcript: the
+/// latest prompts and the agent's steps since. None for other CLIs or when no
+/// transcript can be found.
+pub(crate) fn recent_activity(
+    store: &PtyStore,
+    db: &State<'_, StdMutex<Db>>,
+    pty_id: &str,
+) -> Option<String> {
+    let pane = find_agent(store, db, pty_id).ok()?;
+    if pane.cli != "claude" {
+        return None;
+    }
+    let path = claude_transcript(&pane.pty_id, pane.cwd.as_deref(), db)?;
+    let digest = activity::recent_activity(&transcript::parse(&path)?.entries);
+    (!digest.is_empty()).then_some(digest)
 }
 
 fn summarize(
