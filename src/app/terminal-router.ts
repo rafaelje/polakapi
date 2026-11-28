@@ -18,7 +18,9 @@ import type { Project, ProjectId } from "../modules/workspaces/state/types";
 export type TerminalRouterEvent =
   | { type: "counts-changed"; counts: ReadonlyMap<ProjectId, number> }
   | { type: "activity-changed"; projectId: ProjectId; state: ProjectActivityState }
-  | { type: "bell-pending"; projectId: ProjectId; paneId: string; pending: boolean };
+  | { type: "bell-pending"; projectId: ProjectId; paneId: string; pending: boolean }
+  /** A terminal of the project opened, closed or switched CLI. */
+  | { type: "panes-changed"; projectId: ProjectId };
 
 export type TerminalRouterListener = (event: TerminalRouterEvent) => void;
 
@@ -49,6 +51,7 @@ export class TerminalRouter {
   private readonly managers = new Map<ProjectId, TerminalManager>();
   private readonly unsubscribes = new Map<ProjectId, () => void>();
   private readonly listeners = new Set<TerminalRouterListener>();
+  private readonly outputListeners = new Set<(ptyId: string) => void>();
   private activeProjectId: ProjectId | null = null;
   private activeHost: HTMLElement | null = null;
   private mountToken = 0;
@@ -314,6 +317,13 @@ export class TerminalRouter {
   recordActivity(ptyId: string): void {
     const found = this.findPaneById(ptyId);
     if (found) this.activity.record(found.manager.projectId, ptyId);
+    for (const listener of this.outputListeners) listener(ptyId);
+  }
+
+  /** Called for every output chunk of a pane in this window; keep it cheap. */
+  onPaneOutput(listener: (ptyId: string) => void): () => void {
+    this.outputListeners.add(listener);
+    return () => this.outputListeners.delete(listener);
   }
 
   getSuspendedCount(projectId: ProjectId): number {
@@ -428,8 +438,10 @@ export class TerminalRouter {
     if (event.type === "count-changed") {
       this.emitCounts();
       this.activity.refresh(event.projectId);
+      this.emit({ type: "panes-changed", projectId: event.projectId });
     } else if (event.type === "spec-changed") {
       this.persistSpecs(event.projectId);
+      this.emit({ type: "panes-changed", projectId: event.projectId });
     } else if (event.type === "layout-changed") {
       this.persistLayout(event.projectId);
     } else if (event.type === "bell-pending") {

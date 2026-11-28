@@ -34,6 +34,7 @@ mod pty_replay;
 mod shared_fs;
 mod shell_integration;
 mod skills;
+mod terminal_summary;
 mod update_check;
 mod usage;
 
@@ -95,6 +96,7 @@ use crate::project_windows::{
 use crate::pty::PtyStore;
 use crate::pty_activity::{pty_cwds, pty_running_commands};
 use crate::skills::{skill_explain, skill_read, skill_write, skills_list};
+use crate::terminal_summary::terminal_summarize;
 use crate::update_check::update_check;
 use crate::usage::usage_summary;
 
@@ -360,6 +362,7 @@ pub fn run() {
             skill_write,
             skill_explain,
             usage_summary,
+            terminal_summarize,
             update_check,
             app_menu::toggle_menu_bar,
             notifications::notification_events,

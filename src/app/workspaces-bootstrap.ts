@@ -30,6 +30,7 @@ import { createProjectWindows } from "./project-windows";
 import { mountBreadcrumb, type BreadcrumbHandle } from "./breadcrumb";
 import { type AppElements } from "./elements";
 import type { TerminalRouter, TerminalRouterEvent } from "./terminal-router";
+import { wireTerminalSummaries } from "./terminal-summaries-wiring";
 import { trackLastSession, type LastSessionHandle } from "./last-session";
 
 export interface WorkspacesBootstrapOptions {
@@ -142,6 +143,11 @@ export async function bootstrapWorkspaces(
     activeOnlyToggle: elements.activeProjectsOnlyToggle,
     onSuspendProject: (projectId) => router.getById(projectId)?.suspendAll(),
     onResumeProject: (projectId) => void router.getById(projectId)?.resumeAll(),
+  });
+
+  const unwireTerminalSummaries = wireTerminalSummaries({
+    router,
+    sidebarRoot: elements.sidebarLeft,
   });
 
   // Bridges native Finder drops and HTML5 URL/text drops into whichever pane
@@ -403,6 +409,7 @@ export async function bootstrapWorkspaces(
 
   const unsubscribe = (): void => {
     router.setTearOffHandler(null);
+    unwireTerminalSummaries();
     projectWindows.dispose();
     unwireActivation();
     terminalDrop.detach();

@@ -5,6 +5,7 @@ import { loadPreferences, savePreferences, type NotificationPreferences } from "
 import { deliverNotification, runNotificationCommand } from "./notifications";
 import { settingsRow, settingsSelect, settingsToggle } from "./controls";
 import { EDITOR_OPTIONS, loadEditor, normalizeEditor, saveEditor } from "./editor-preferences";
+import { loadSummariesEnabled, saveSummariesEnabled } from "./terminal-summary-preferences";
 import { mountContextModeSection } from "./context-mode-section";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -309,6 +310,18 @@ async function start(): Promise<void> {
   } catch (error) {
     status.textContent = `Could not load editor settings: ${String(error)}`;
   }
+
+  row(
+    "Terminal Summaries",
+    "Show what each open terminal is doing under its project in the sidebar. Claude Haiku writes the summary through your Claude Code login from the terminal's recent output; values that look like keys or passwords are masked first, but shell output is sent too.",
+  ).append(
+    toggle("Terminal Summaries", await loadSummariesEnabled(), (enabled) =>
+      action(async () => {
+        await saveSummariesEnabled(enabled);
+        status.textContent = "";
+      }),
+    ),
+  );
 
   wireSectionNav(host);
   // A store failure here must not take the whole settings window down with it.
