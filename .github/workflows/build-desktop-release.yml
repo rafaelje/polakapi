@@ -88,13 +88,19 @@ jobs:
           for deb_file in "${deb_files[@]}"; do
             dpkg-deb --info "$deb_file" >/dev/null
           done
-      - name: Upload Linux bundles
+      - name: Upload Linux AppImage
         uses: actions/upload-artifact@v7
         with:
-          name: polakapi-linux-x86_64
-          path: |
-            src-tauri/target/release/bundle/appimage/*.AppImage
-            src-tauri/target/release/bundle/deb/*.deb
+          name: polakapi-linux-x86_64-appimage
+          path: src-tauri/target/release/bundle/appimage/*.AppImage
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+      - name: Upload Linux deb
+        uses: actions/upload-artifact@v7
+        with:
+          name: polakapi-linux-x86_64-deb
+          path: src-tauri/target/release/bundle/deb/*.deb
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
