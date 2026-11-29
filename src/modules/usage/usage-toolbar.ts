@@ -1,12 +1,13 @@
+import { cliLogo } from "../../shared/cli-logos";
 import { invoke } from "../../shared/tauri/invoke";
 import { loadLayout } from "../../shared/persistence/store";
 import { claudePlan, type ClaudePlanTier, type CodexRateWindow, type UsageReport } from "./types";
 
-// Two brand-marked chips pinned to the toolbar: brand glyph + a thin
-// progress bar (session window) + inline text "58% 5h · 41% wk". Reads
+// Brand-marked chips pinned to the toolbar (Claude, Codex, Cursor, Gemini):
+// brand logo + a thin progress bar + inline text "58% 5h · 41% wk". Reads
 // the same `usage_summary` command as the panel and polls every REFRESH_MS
 // while the window is visible. Clicking a chip triggers an on-demand
-// refresh (single call, both chips update).
+// refresh (single call, every chip updates).
 
 const REFRESH_MS = 60_000;
 
@@ -55,7 +56,7 @@ export function mountUsageToolbar(opts: UsageToolbarOptions): UsageToolbarHandle
     if (disposed) return;
     if (layout.claudePlanTier) {
       planTier = layout.claudePlanTier;
-      if (lastReport) render(claude, codex, cursor, lastReport, planTier);
+      if (lastReport) render(chips(), lastReport, planTier);
     }
   });
 
@@ -69,7 +70,7 @@ export function mountUsageToolbar(opts: UsageToolbarOptions): UsageToolbarHandle
       });
       if (disposed) return;
       lastReport = report;
-      render(claude, codex, cursor, report, planTier);
+      render(chips(), report, planTier);
     } catch {
       // Network hiccups shouldn't disturb the toolbar — next tick retries.
     } finally {
@@ -84,14 +85,17 @@ export function mountUsageToolbar(opts: UsageToolbarOptions): UsageToolbarHandle
     claude.root.classList.toggle("usage-chip-busy", busy);
     codex.root.classList.toggle("usage-chip-busy", busy);
     cursor.root.classList.toggle("usage-chip-busy", busy);
+    gemini.root.classList.toggle("usage-chip-busy", busy);
   };
 
   const onChipClick = (): void => {
     void load();
   };
-  const claude = createChip(host, "claude", claudeGlyphSvg(), onChipClick);
-  const codex = createChip(host, "codex", codexGlyphSvg(), onChipClick);
-  const cursor = createChip(host, "cursor", cursorGlyphSvg(), onChipClick);
+  const claude = createChip(host, "claude", onChipClick);
+  const codex = createChip(host, "codex", onChipClick);
+  const cursor = createChip(host, "cursor", onChipClick);
+  const gemini = createChip(host, "gemini", onChipClick);
+  const chips = (): Chips => ({ claude, codex, cursor, gemini });
 
   const startTimer = (): void => {
     if (timer !== null) return;
@@ -125,8 +129,7 @@ export function mountUsageToolbar(opts: UsageToolbarOptions): UsageToolbarHandle
 
 function createChip(
   host: HTMLElement,
-  provider: "claude" | "codex" | "cursor",
-  glyph: SVGSVGElement,
+  provider: "claude" | "codex" | "cursor" | "gemini",
   onClick: () => void,
 ): ChipHandle {
   const root = document.createElement("button");
@@ -138,7 +141,8 @@ function createChip(
 
   const iconWrap = document.createElement("span");
   iconWrap.className = "usage-chip-icon";
-  iconWrap.append(glyph);
+  const logo = cliLogo(provider);
+  if (logo) iconWrap.append(logo);
 
   const bar = document.createElement("span");
   bar.className = "usage-chip-bar";
@@ -194,19 +198,21 @@ function percentSpan(percent: number | null, unit: string): HTMLElement {
   return wrap;
 }
 
-function render(
-  claude: ChipHandle,
-  codex: ChipHandle,
-  cursor: ChipHandle,
-  report: UsageReport,
-  planTier: ClaudePlanTier,
-): void {
-  const claudeState = pickClaude(report, planTier);
-  const codexState = pickCodex(report);
-  const cursorState = pickCursor(report);
-  claude.setState(claudeState.state, claudeState.tooltip);
-  codex.setState(codexState.state, codexState.tooltip);
-  cursor.setState(cursorState.state, cursorState.tooltip);
+interface Chips {
+  claude: ChipHandle;
+  codex: ChipHandle;
+  cursor: ChipHandle;
+  gemini: ChipHandle;
+}
+
+function render(chips: Chips, report: UsageReport, planTier: ClaudePlanTier): void {
+  const picks: [ChipHandle, Pick][] = [
+    [chips.claude, pickClaude(report, planTier)],
+    [chips.codex, pickCodex(report)],
+    [chips.cursor, pickCursor(report)],
+    [chips.gemini, pickGemini(report)],
+  ];
+  for (const [chip, pick] of picks) chip.setState(pick.state, pick.tooltip);
 }
 
 interface Pick {
@@ -283,6 +289,23 @@ function pickCursor(report: UsageReport): Pick {
   };
 }
 
+function pickGemini(report: UsageReport): Pick {
+  const summary = report.geminiSummary;
+  // Models are sorted most used first, so the first one is the limit that bites.
+  const top = summary?.available ? summary.models[0] : undefined;
+  if (!top) {
+    return {
+      state: { session: null, weekly: null, layout: "weekly-only", weeklyUnit: "day" },
+      tooltip: `Gemini — ${summary?.message ?? "no plan data yet"}`,
+    };
+  }
+  const suffix = top.resetsAt ? resetSuffix(top.resetsAt, report.nowSeconds) : null;
+  return {
+    state: { session: null, weekly: top.usedPercent, layout: "weekly-only", weeklyUnit: "day" },
+    tooltip: `Gemini · ${top.modelId} ${fmt(top.usedPercent)}` + (suffix ? ` · ${suffix}` : ""),
+  };
+}
+
 function pickWindow(
   primary: CodexRateWindow | null,
   secondary: CodexRateWindow | null,
@@ -326,80 +349,4 @@ function clampPercent(value: number | null): number | null {
   if (value < 0) return 0;
   if (value > 100) return 100;
   return value;
-}
-
-// Anthropic Claude burst: 8-pointed asterisk with concave sides, in the
-// brand orange. Approximation — recognizable at 14px without licensed art.
-function claudeGlyphSvg(): SVGSVGElement {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("width", "14");
-  svg.setAttribute("height", "14");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute(
-    "d",
-    "M12 1 L13.2 8.4 L18.4 3.2 L15.6 9.8 L22.8 9 L16 12 L22.8 15 L15.6 14.2 L18.4 20.8 L13.2 15.6 L12 23 L10.8 15.6 L5.6 20.8 L8.4 14.2 L1.2 15 L8 12 L1.2 9 L8.4 9.8 L5.6 3.2 L10.8 8.4 Z",
-  );
-  path.setAttribute("fill", "#d97706");
-  svg.append(path);
-  return svg;
-}
-
-// Cursor mark: dark rounded square with a simplified isometric-cube glyph.
-// Approximation — reads as the Cursor logo at 14px without licensed art.
-function cursorGlyphSvg(): SVGSVGElement {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("width", "14");
-  svg.setAttribute("height", "14");
-  svg.setAttribute("aria-hidden", "true");
-  const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-  rect.setAttribute("x", "1");
-  rect.setAttribute("y", "1");
-  rect.setAttribute("width", "22");
-  rect.setAttribute("height", "22");
-  rect.setAttribute("rx", "5");
-  rect.setAttribute("fill", "#111111");
-  const cube = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  cube.setAttribute(
-    "d",
-    "M12 4.5 L18.5 8.25 L18.5 15.75 L12 19.5 L5.5 15.75 L5.5 8.25 Z M5.5 8.25 L12 12 L18.5 8.25 M12 12 L12 19.5",
-  );
-  cube.setAttribute("stroke", "#f3f3f3");
-  cube.setAttribute("stroke-width", "1.2");
-  cube.setAttribute("fill", "none");
-  cube.setAttribute("stroke-linejoin", "round");
-  svg.append(rect, cube);
-  return svg;
-}
-
-// OpenAI/Codex mark: dark rounded square with a simplified stylized swirl.
-// Approximation — kept as a dark chip that reads as "the other one" next
-// to the orange Claude mark.
-function codexGlyphSvg(): SVGSVGElement {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("width", "14");
-  svg.setAttribute("height", "14");
-  svg.setAttribute("aria-hidden", "true");
-  const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-  rect.setAttribute("x", "1");
-  rect.setAttribute("y", "1");
-  rect.setAttribute("width", "22");
-  rect.setAttribute("height", "22");
-  rect.setAttribute("rx", "11");
-  rect.setAttribute("fill", "#111111");
-  const inner = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  // Simplified OpenAI-style knot: three curves inside a circle.
-  inner.setAttribute(
-    "d",
-    "M12 5.5 A 6.5 6.5 0 0 1 18.5 12 A 6.5 6.5 0 0 1 12 18.5 A 6.5 6.5 0 0 1 5.5 12 A 6.5 6.5 0 0 1 12 5.5 M12 8.2 A 3.8 3.8 0 0 0 8.2 12 M15.8 12 A 3.8 3.8 0 0 0 12 8.2 M12 15.8 A 3.8 3.8 0 0 0 15.8 12 M8.2 12 A 3.8 3.8 0 0 0 12 15.8",
-  );
-  inner.setAttribute("stroke", "#f3f3f3");
-  inner.setAttribute("stroke-width", "1.1");
-  inner.setAttribute("fill", "none");
-  inner.setAttribute("stroke-linecap", "round");
-  svg.append(rect, inner);
-  return svg;
 }

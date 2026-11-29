@@ -3,6 +3,14 @@ import { formatTokens, sumLastDays } from "./aggregate";
 import type { DailyBucket } from "./types";
 
 const bucket = (date: string, claudeTotal: number, codexTotal: number): DailyBucket => ({
+  gemini: {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    reasoning: 0,
+    total: 0,
+  },
   cursor: {
     input: 0,
     output: 0,
@@ -80,5 +88,6 @@ describe("formatTokens", () => {
     expect(formatTokens(12_345)).toBe("12k");
     expect(formatTokens(1_500_000)).toBe("1.50M");
     expect(formatTokens(25_000_000)).toBe("25.0M");
+    expect(formatTokens(1_072_100_000)).toBe("1.07B");
   });
 });

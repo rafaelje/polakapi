@@ -93,7 +93,7 @@ impl Db {
             self.conn
                 .execute_batch(sql)
                 .map_err(|e| format!("migration {v} failed: {e}"))?;
-            let now = crate::loop_prompts::epoch_ms_now();
+            let now = crate::shared_fs::epoch_ms_now();
             self.conn
                 .execute(
                     "INSERT INTO schema_version (version, applied_at) VALUES (?1, ?2)",
@@ -113,7 +113,7 @@ impl Db {
         cli_session_id: Option<&str>,
         cwd: Option<&str>,
     ) -> Result<i64, String> {
-        let now = crate::loop_prompts::epoch_ms_now();
+        let now = crate::shared_fs::epoch_ms_now();
         let existing: Option<(i64, String)> = self
             .conn
             .query_row(
@@ -163,7 +163,7 @@ impl Db {
     }
 
     fn close_session(&self, pty_id: &str) -> Result<(), String> {
-        let now = crate::loop_prompts::epoch_ms_now();
+        let now = crate::shared_fs::epoch_ms_now();
         self.conn
             .execute(
                 "UPDATE sessions SET status = 'closed', closed_at = ?1
@@ -178,7 +178,7 @@ impl Db {
     /// The `response_text` is left NULL; it is filled by `set_response`
     /// when the CLI reports the assistant message.
     fn insert_prompt(&self, session_id: i64, user_input: &str) -> Result<i64, String> {
-        let now = crate::loop_prompts::epoch_ms_now();
+        let now = crate::shared_fs::epoch_ms_now();
         let next_seq: i64 = self
             .conn
             .query_row(

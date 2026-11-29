@@ -117,18 +117,16 @@ fn run<B: Backend>(mut watches: Vec<(B, Scope)>, stop: &AtomicBool, on_change: i
                 Ok(Activity::Quiet) => {}
                 Ok(Activity::Overflow) => {
                     #[cfg(test)]
-                    eprintln!("[DEBUG-watch] overflow scope={scope:?}");
+                    eprintln!("project watcher: events were lost, reporting a change");
                     changed = true;
                 }
                 Ok(Activity::Paths(paths)) => {
+                    let relevant = paths.iter().find(|path| scope.is_relevant(path));
                     #[cfg(test)]
-                    for path in &paths {
-                        eprintln!(
-                            "[DEBUG-watch] path={path:?} scope={scope:?} relevant={}",
-                            scope.is_relevant(path)
-                        );
+                    if let Some(path) = relevant {
+                        eprintln!("project watcher: change in {}", path.display());
                     }
-                    changed |= paths.iter().any(|path| scope.is_relevant(path));
+                    changed |= relevant.is_some();
                 }
                 Err(error) => {
                     eprintln!("polakapi: project watcher stopped: {error}");

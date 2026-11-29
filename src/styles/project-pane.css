@@ -74,6 +74,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 6px;
   border-radius: 6px 0 0 6px;
   font-weight: 650;
 }
@@ -96,6 +97,45 @@
   border-color: var(--cli-color);
   background: color-mix(in srgb, var(--cli-color) 28%, var(--panel));
   color: var(--text);
+}
+
+/* Grid | Tabs: how this project's terminals are laid out. */
+.project-toolbar-view {
+  display: inline-flex;
+  flex: 0 0 auto;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+}
+
+.project-pane-toolbar .project-toolbar-view-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #8a8f99;
+  font-size: 12px;
+}
+
+.project-pane-toolbar .project-toolbar-view-option:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+}
+
+.project-pane-toolbar .project-toolbar-view-option[aria-pressed="true"] {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.project-toolbar-view-option svg {
+  flex: none;
+  display: block;
 }
 
 .project-toolbar-spacer {
@@ -147,16 +187,7 @@
   min-height: 34px;
   display: flex;
   align-items: center;
-  gap: 9px;
-}
-
-.project-toolbar-menu-item[data-cli-id]::before {
-  width: 7px;
-  height: 7px;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: var(--menu-cli-color);
-  content: "";
+  gap: 8px;
 }
 
 .project-toolbar-menu-item[aria-checked="true"]::after {
@@ -183,6 +214,10 @@
 
 .project-toolbar-profile--cursor {
   --menu-cli-color: var(--cli-cursor);
+}
+
+.project-toolbar-profile--gemini {
+  --menu-cli-color: var(--cli-gemini);
 }
 
 @media (max-width: 760px) {

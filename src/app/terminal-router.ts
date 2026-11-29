@@ -1,3 +1,4 @@
+import type { TerminalSummaryLookup } from "../modules/terminal/terminal-view";
 import {
   TerminalManager,
   type NotificationContext,
@@ -18,7 +19,9 @@ import type { Project, ProjectId } from "../modules/workspaces/state/types";
 export type TerminalRouterEvent =
   | { type: "counts-changed"; counts: ReadonlyMap<ProjectId, number> }
   | { type: "activity-changed"; projectId: ProjectId; state: ProjectActivityState }
-  | { type: "bell-pending"; projectId: ProjectId; paneId: string; pending: boolean };
+  | { type: "bell-pending"; projectId: ProjectId; paneId: string; pending: boolean }
+  /** A terminal of the project opened, closed or switched CLI. */
+  | { type: "panes-changed"; projectId: ProjectId };
 
 export type TerminalRouterListener = (event: TerminalRouterEvent) => void;
 
@@ -49,10 +52,12 @@ export class TerminalRouter {
   private readonly managers = new Map<ProjectId, TerminalManager>();
   private readonly unsubscribes = new Map<ProjectId, () => void>();
   private readonly listeners = new Set<TerminalRouterListener>();
+  private readonly outputListeners = new Set<(ptyId: string) => void>();
   private activeProjectId: ProjectId | null = null;
   private activeHost: HTMLElement | null = null;
   private mountToken = 0;
   private notificationContext: NotificationContext | null = null;
+  private tabSummaries: TerminalSummaryLookup | null = null;
   private readonly activity: ProjectActivityTracker;
   /** Live panes in other windows, by window id, so project counts stay whole. */
   private readonly external = new Map<string, { projectId: ProjectId; count: number }>();
@@ -87,6 +92,17 @@ export class TerminalRouter {
     for (const manager of this.managers.values()) manager.setNotificationContext(ctx);
   }
 
+  /** Late-bound like the notification context: tab labels read these summaries. */
+  setTabSummaries(lookup: TerminalSummaryLookup | null): void {
+    this.tabSummaries = lookup;
+    for (const manager of this.managers.values()) manager.views.setSummaryLookup(lookup);
+  }
+
+  /** What a terminal is doing, as its tab label reads; null when unknown. */
+  summaryFor(ptyId: string): string | null {
+    return this.tabSummaries?.(ptyId) ?? null;
+  }
+
   /** Called when a pane header is dropped outside the main window. */
   setTearOffHandler(
     handler: ((projectId: ProjectId, ptyId: string, x: number, y: number) => void) | null,
@@ -103,10 +119,12 @@ export class TerminalRouter {
       defaultCwd: project.path,
       layout: project.terminalLayout,
       activeCliId: project.activeCliId,
+      view: project.terminalView ?? "grid",
       notificationContext: this.notificationContext ?? undefined,
       onTearOff: (ptyId, x, y) => this.tearOffHandler?.(project.id, ptyId, x, y),
     });
     this.managers.set(project.id, manager);
+    if (this.tabSummaries) manager.views.setSummaryLookup(this.tabSummaries);
     const unsubscribe = manager.on((event) => this.onManagerEvent(event));
     this.unsubscribes.set(project.id, unsubscribe);
     this.emitCounts();
@@ -314,6 +332,13 @@ export class TerminalRouter {
   recordActivity(ptyId: string): void {
     const found = this.findPaneById(ptyId);
     if (found) this.activity.record(found.manager.projectId, ptyId);
+    for (const listener of this.outputListeners) listener(ptyId);
+  }
+
+  /** Called for every output chunk of a pane in this window; keep it cheap. */
+  onPaneOutput(listener: (ptyId: string) => void): () => void {
+    this.outputListeners.add(listener);
+    return () => this.outputListeners.delete(listener);
   }
 
   getSuspendedCount(projectId: ProjectId): number {
@@ -428,8 +453,10 @@ export class TerminalRouter {
     if (event.type === "count-changed") {
       this.emitCounts();
       this.activity.refresh(event.projectId);
+      this.emit({ type: "panes-changed", projectId: event.projectId });
     } else if (event.type === "spec-changed") {
       this.persistSpecs(event.projectId);
+      this.emit({ type: "panes-changed", projectId: event.projectId });
     } else if (event.type === "layout-changed") {
       this.persistLayout(event.projectId);
     } else if (event.type === "bell-pending") {

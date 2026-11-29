@@ -100,8 +100,22 @@ fn windows_console_command(program: &std::path::Path, args: &[&str], path: &str)
 /// WebView cannot pass arbitrary commands — only these basenames are accepted.
 /// Add new entries here when supporting another IDE.
 const ALLOWED_EDITORS: &[&str] = &[
-    "agy-ide", "code", "cursor", "subl", "idea", "zeditor", "vim", "emacs", "atom", "nova",
+    "agy-ide", "code", "cursor", "subl", "idea", "zed", "zeditor", "vim", "emacs", "atom", "nova",
 ];
+
+/// Binaries to probe for an explicit editor choice. Zed's CLI is `zed` on
+/// macOS and most installs, but some Linux packages ship it as `zeditor`.
+fn editor_binaries(editor: &str) -> &[&str] {
+    match editor {
+        "zed" | "zeditor" => &["zed", "zeditor"],
+        _ => std::slice::from_ref(
+            ALLOWED_EDITORS
+                .iter()
+                .find(|&&allowed| allowed == editor)
+                .expect("editor_binaries is only called with allowlisted editors"),
+        ),
+    }
+}
 
 /// Fallback probe order when no explicit editor is requested. The first binary
 /// found on PATH wins.
@@ -136,10 +150,13 @@ fn command_exists(cmd: &str) -> bool {
 /// Returns `None` when nothing is available.
 fn resolve_editor(explicit: Option<&str>) -> Option<ResolvedProgram> {
     if let Some(cmd) = explicit {
-        if is_allowed(cmd) {
-            return platform_command::resolve_program(cmd).ok();
+        if !is_allowed(cmd) {
+            return None;
         }
-        return None;
+        return editor_binaries(cmd)
+            .iter()
+            .find(|bin| platform_command::find_in_path(bin).is_some())
+            .and_then(|bin| platform_command::resolve_program(bin).ok());
     }
     for &cmd in FALLBACK_ORDER {
         if command_exists(cmd) {
@@ -186,14 +203,23 @@ pub fn open_in_explorer(path: &str) -> Result<(), String> {
 pub fn open_in_editor(path: &str, editor: Option<&str>) -> Result<(), String> {
     validate_path(path).map_err(|err| err.as_contract_string())?;
 
-    let cmd = resolve_editor(editor)
-        .ok_or_else(|| "no editor found on PATH (tried agy-ide, code)".to_string())?;
+    let cmd = resolve_editor(editor).ok_or_else(|| editor_not_found(editor))?;
 
     Command::new(cmd.path())
         .arg(path)
         .spawn()
         .map_err(|e| format!("failed to launch {}: {e}", cmd.display_name()))?;
     Ok(())
+}
+
+fn editor_not_found(editor: Option<&str>) -> String {
+    match editor {
+        Some(cmd) => format!("editor `{cmd}` not found on PATH; pick another one in Settings"),
+        None => format!(
+            "no editor found on PATH (tried {})",
+            FALLBACK_ORDER.join(", ")
+        ),
+    }
 }
 
 /// Launches an external terminal window at `path` as the working
@@ -237,13 +263,13 @@ fn is_web_url(url: &str) -> bool {
 /// Opens a local path clicked in a terminal: directories in the file manager,
 /// files in the editor (falling back to revealing the parent directory when no
 /// editor is on PATH). A leading `~` is expanded against $HOME.
-pub fn open_local_path(path: &str) -> Result<(), String> {
+pub fn open_local_path(path: &str, editor: Option<&str>) -> Result<(), String> {
     let expanded = expand_home(path.trim());
     let metadata = std::fs::metadata(&expanded).map_err(|e| format!("invalid path: {e}"))?;
     if metadata.is_dir() {
         return open_in_explorer(&expanded);
     }
-    open_file_in_editor(&expanded, None).or_else(|_| {
+    open_file_in_editor(&expanded, editor).or_else(|_| {
         let parent = std::path::Path::new(&expanded)
             .parent()
             .ok_or_else(|| "path has no parent directory".to_string())?;
@@ -274,8 +300,7 @@ fn expand_home_with(path: &str, home: Option<&str>) -> String {
 }
 
 /// Opens a single file `path` in an editor. Same resolver/allowlist as
-/// [`open_in_editor`], but accepts files (not directories). Used by `/loop`
-/// step 1 to open `<run>/prompts/problem-intake.md` for editing.
+/// [`open_in_editor`], but accepts files (not directories).
 pub fn open_file_in_editor(path: &str, editor: Option<&str>) -> Result<(), String> {
     let p = std::path::Path::new(path);
     let metadata = std::fs::metadata(p).map_err(|e| format!("invalid path: {e}"))?;
@@ -283,8 +308,7 @@ pub fn open_file_in_editor(path: &str, editor: Option<&str>) -> Result<(), Strin
         return Err("path is a directory, use open_in_editor".to_string());
     }
 
-    let cmd = resolve_editor(editor)
-        .ok_or_else(|| "no editor found on PATH (tried agy-ide, code)".to_string())?;
+    let cmd = resolve_editor(editor).ok_or_else(|| editor_not_found(editor))?;
 
     Command::new(cmd.path())
         .arg(path)
@@ -334,7 +358,7 @@ mod tests {
 
     #[test]
     fn open_local_path_rejects_nonexistent() {
-        assert!(open_local_path("/nonexistent/does-not-exist-9876").is_err());
+        assert!(open_local_path("/nonexistent/does-not-exist-9876", None).is_err());
     }
 
     #[test]
@@ -349,6 +373,22 @@ mod tests {
         assert!(!is_allowed("rm"));
         assert!(!is_allowed(""));
         assert!(!is_allowed("/usr/bin/code"));
+    }
+
+    #[test]
+    fn zed_probes_both_cli_names() {
+        assert!(is_allowed("zed"));
+        assert_eq!(editor_binaries("zed"), ["zed", "zeditor"]);
+        assert_eq!(editor_binaries("zeditor"), ["zed", "zeditor"]);
+        assert_eq!(editor_binaries("cursor"), ["cursor"]);
+    }
+
+    #[test]
+    fn resolve_explicit_requires_binary_on_path() {
+        assert_eq!(
+            resolve_editor(Some("nova")).is_some(),
+            platform_command::find_in_path("nova").is_some()
+        );
     }
 
     #[test]

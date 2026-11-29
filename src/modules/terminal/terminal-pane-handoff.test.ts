@@ -324,3 +324,57 @@ describe("TerminalPane streaming handoff with real xterm", () => {
     expect(text(adopted)).toBe("hello world");
   });
 });
+
+describe("TerminalPane scrollback checkpoints", () => {
+  const KIB = "y".repeat(1022) + "\r\n";
+  const serializeSpy = (target: TerminalPane) =>
+    vi.spyOn(
+      (target as unknown as { serializer: { serialize(): string } }).serializer,
+      "serialize",
+    );
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("waits for the output to pause instead of serializing mid-stream", async () => {
+    vi.useFakeTimers();
+    const source = pane();
+    const serialize = serializeSpy(source);
+    for (let i = 0; i < 80; i += 1) {
+      source.write(KIB);
+      await vi.advanceTimersByTimeAsync(10);
+    }
+    expect(serialize).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(serialize).toHaveBeenCalledOnce();
+    vi.useRealTimers();
+    expect((await source.snapshot())?.replay).toBeUndefined();
+  });
+
+  it("checkpoints a stream that never pauses once it holds a megabyte", async () => {
+    vi.useFakeTimers();
+    const source = pane();
+    const serialize = serializeSpy(source);
+    for (let i = 0; i < 15; i += 1) {
+      source.write(KIB.repeat(64));
+      await vi.advanceTimersByTimeAsync(10);
+    }
+    expect(serialize).not.toHaveBeenCalled();
+    source.write(KIB.repeat(64));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(serialize).toHaveBeenCalledOnce();
+  });
+
+  it("drops a pending checkpoint when the pane is disposed", async () => {
+    vi.useFakeTimers();
+    const source = new TerminalPane();
+    source.ptyId = "handoff";
+    const serialize = serializeSpy(source);
+    source.write(KIB.repeat(64));
+    await vi.advanceTimersByTimeAsync(10);
+    await source.dispose({ keepPty: true });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(serialize).not.toHaveBeenCalled();
+  });
+});

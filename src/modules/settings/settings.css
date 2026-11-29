@@ -369,3 +369,15 @@ select {
     color: #3d4449;
   }
 }
+
+/* Brand mark + name for CLI rows (see shared/cli-logos.ts). */
+.cli-labeled {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cli-logo {
+  flex: none;
+  display: block;
+}

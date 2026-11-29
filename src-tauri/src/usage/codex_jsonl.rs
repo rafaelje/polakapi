@@ -1,10 +1,14 @@
+use parking_lot::Mutex;
 use serde_json::Value;
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::sync::OnceLock;
 use std::time::SystemTime;
 
+use super::file_cache::FileCache;
 use super::time::{as_u64, date_from_iso, unknown_date};
 use super::{collect_jsonl_files, home_dir, CodexRateLimits, CodexRateWindow, TokenTotals};
 
@@ -12,59 +16,71 @@ use super::{collect_jsonl_files, home_dir, CodexRateLimits, CodexRateWindow, Tok
 // the newest authoritative `rate_limits` snapshot. See the module doc in
 // `usage.rs` for the event shapes.
 
-pub(super) fn collect_codex_from_default() -> Result<BTreeMap<String, TokenTotals>, String> {
-    let root = home_dir()?.join(".codex/sessions");
-    collect_codex_from_dir(&root)
+type CodexUsage = (BTreeMap<String, TokenTotals>, Option<CodexRateLimits>);
+
+#[derive(Default)]
+pub(super) struct CodexFileUsage {
+    days: BTreeMap<String, TokenTotals>,
+    /// The last `rate_limits` snapshot the session reported.
+    limits: Option<CodexRateLimits>,
 }
 
-pub(crate) fn collect_codex_from_dir(root: &Path) -> Result<BTreeMap<String, TokenTotals>, String> {
+pub(super) fn codex_from_default() -> Result<CodexUsage, String> {
+    static CACHE: OnceLock<Mutex<FileCache<CodexFileUsage>>> = OnceLock::new();
+    let root = home_dir()?.join(".codex/sessions");
+    let mut cache = CACHE.get_or_init(Default::default).lock();
+    codex_from_dir(&root, &mut cache)
+}
+
+fn codex_from_dir(
+    root: &Path,
+    cache: &mut FileCache<CodexFileUsage>,
+) -> Result<CodexUsage, String> {
     if !root.exists() {
-        return Ok(BTreeMap::new());
+        return Ok((BTreeMap::new(), None));
     }
     let mut files = Vec::new();
     collect_jsonl_files(root, &mut files)?;
+    cache.sync(&files, |_| true, parse_codex_file);
     let mut days: BTreeMap<String, TokenTotals> = BTreeMap::new();
-    for path in files {
-        parse_codex_file(&path, &mut days);
-    }
-    Ok(days)
-}
-
-pub(super) fn codex_limits_from_default() -> Result<Option<CodexRateLimits>, String> {
-    let root = home_dir()?.join(".codex/sessions");
-    codex_limits_from_dir(&root)
-}
-
-pub(crate) fn codex_limits_from_dir(root: &Path) -> Result<Option<CodexRateLimits>, String> {
-    if !root.exists() {
-        return Ok(None);
-    }
-    let mut files = Vec::new();
-    collect_jsonl_files(root, &mut files)?;
-    // Sort by mtime desc so we scan the newest sessions first and stop at the
-    // first rate_limits payload we find.
-    let mut with_mtime: Vec<(PathBuf, SystemTime)> = files
-        .into_iter()
-        .filter_map(|p| {
-            let modified = std::fs::metadata(&p).and_then(|m| m.modified()).ok()?;
-            Some((p, modified))
-        })
-        .collect();
-    with_mtime.sort_by_key(|entry| std::cmp::Reverse(entry.1));
-    for (path, _) in with_mtime {
-        if let Some(limits) = codex_limits_from_file(&path) {
-            return Ok(Some(limits));
+    for (usage, _) in cache.values(&files) {
+        for (date, tokens) in &usage.days {
+            days.entry(date.clone()).or_default().add(tokens);
         }
     }
-    Ok(None)
+    // Newest session first: the first one that reported limits wins.
+    let mut newest_first: Vec<(&CodexFileUsage, SystemTime)> = cache.values(&files).collect();
+    newest_first.sort_by_key(|entry| Reverse(entry.1));
+    let limits = newest_first
+        .into_iter()
+        .find_map(|(usage, _)| usage.limits.clone());
+    Ok((days, limits))
 }
 
-fn codex_limits_from_file(path: &Path) -> Option<CodexRateLimits> {
-    let file = File::open(path).ok()?;
+#[cfg(test)]
+pub(crate) fn collect_codex_from_dir(root: &Path) -> Result<BTreeMap<String, TokenTotals>, String> {
+    codex_from_dir(root, &mut FileCache::default()).map(|(days, _)| days)
+}
+
+#[cfg(test)]
+pub(crate) fn codex_limits_from_dir(root: &Path) -> Result<Option<CodexRateLimits>, String> {
+    codex_from_dir(root, &mut FileCache::default()).map(|(_, limits)| limits)
+}
+
+fn parse_codex_file(path: &Path) -> CodexFileUsage {
+    let mut parsed = CodexFileUsage::default();
+    let Ok(file) = File::open(path) else {
+        return parsed;
+    };
     // Keep the LAST rate_limits seen in the file: sessions may report the
     // snapshot several times as usage progresses.
     let mut best: Option<(String, CodexRateLimits)> = None;
     for line in BufReader::new(file).lines().map_while(Result::ok) {
+        // Only `token_count` events matter and most lines are whole turns,
+        // megabytes long; skip those without building their JSON tree.
+        if !line.contains("token_count") {
+            continue;
+        }
         let Ok(event) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
@@ -77,14 +93,18 @@ fn codex_limits_from_file(path: &Path) -> Option<CodexRateLimits> {
         if payload.get("type").and_then(Value::as_str) != Some("token_count") {
             continue;
         }
+        let timestamp = event.get("timestamp").and_then(Value::as_str);
+        if let Some(last) = payload.pointer("/info/last_token_usage") {
+            let date = timestamp
+                .and_then(date_from_iso)
+                .unwrap_or_else(unknown_date);
+            let tokens = codex_last_usage_tokens(last);
+            parsed.days.entry(date).or_default().add(&tokens);
+        }
         let Some(rate_limits) = payload.get("rate_limits") else {
             continue;
         };
-        let ts = event
-            .get("timestamp")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
+        let ts = timestamp.unwrap_or("").to_string();
         let limits = CodexRateLimits {
             plan_type: rate_limits
                 .get("plan_type")
@@ -101,7 +121,8 @@ fn codex_limits_from_file(path: &Path) -> Option<CodexRateLimits> {
             _ => {}
         }
     }
-    best.map(|(_, limits)| limits)
+    parsed.limits = best.map(|(_, limits)| limits);
+    parsed
 }
 
 fn parse_codex_window(value: Option<&Value>) -> Option<CodexRateWindow> {
@@ -115,33 +136,6 @@ fn parse_codex_window(value: Option<&Value>) -> Option<CodexRateWindow> {
         window_minutes: window.get("window_minutes").and_then(Value::as_u64),
         resets_at: window.get("resets_at").and_then(Value::as_i64),
     })
-}
-
-fn parse_codex_file(path: &Path, days: &mut BTreeMap<String, TokenTotals>) {
-    let Ok(file) = File::open(path) else {
-        return;
-    };
-    for line in BufReader::new(file).lines().map_while(Result::ok) {
-        let Ok(event) = serde_json::from_str::<Value>(&line) else {
-            continue;
-        };
-        if event.get("type").and_then(Value::as_str) != Some("event_msg") {
-            continue;
-        }
-        if event.pointer("/payload/type").and_then(Value::as_str) != Some("token_count") {
-            continue;
-        }
-        let Some(last) = event.pointer("/payload/info/last_token_usage") else {
-            continue;
-        };
-        let date = event
-            .get("timestamp")
-            .and_then(Value::as_str)
-            .and_then(date_from_iso)
-            .unwrap_or_else(unknown_date);
-        let tokens = codex_last_usage_tokens(last);
-        days.entry(date).or_default().add(&tokens);
-    }
 }
 
 fn codex_last_usage_tokens(usage: &Value) -> TokenTotals {

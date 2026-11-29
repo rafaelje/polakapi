@@ -1,15 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../../shared/tauri/invoke", () => ({ invoke: vi.fn().mockResolvedValue(undefined) }));
+vi.mock("../settings/editor-preferences", () => ({
+  preferredEditor: vi.fn().mockResolvedValue(undefined),
+}));
 
 import type { ILink, Terminal } from "@xterm/xterm";
 import { invoke } from "../../shared/tauri/invoke";
+import { preferredEditor } from "../settings/editor-preferences";
 import {
   classifyLinkText,
   createPathLinkProvider,
   findAbsolutePaths,
   isPrimaryClick,
   openLinkFromText,
+  openLinkTarget,
 } from "./terminal-links";
 
 describe("classifyLinkText", () => {
@@ -98,11 +103,22 @@ describe("openLinkFromText", () => {
     const report = vi.spyOn(console, "error").mockImplementation(() => undefined);
 
     openLinkFromText("https://example.com");
-    await Promise.resolve();
-    await Promise.resolve();
 
-    expect(report).toHaveBeenCalledWith("Failed to open terminal link", error);
+    await vi.waitFor(() =>
+      expect(report).toHaveBeenCalledWith("Failed to open terminal link", error),
+    );
     report.mockRestore();
+  });
+
+  it("opens local paths with the editor chosen in settings", async () => {
+    vi.mocked(preferredEditor).mockResolvedValueOnce("cursor");
+
+    await openLinkTarget({ kind: "path", path: "/repo/main.ts" });
+
+    expect(invoke).toHaveBeenCalledWith("open_local_path", {
+      path: "/repo/main.ts",
+      editor: "cursor",
+    });
   });
 });
 

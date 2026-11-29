@@ -7,6 +7,12 @@ use tauri::State;
 
 use crate::pty::PtyStore;
 
+mod classify;
+mod footprint;
+mod report;
+
+pub use report::MemoryReport;
+
 const MB: u64 = 1024 * 1024;
 
 #[derive(Clone, Serialize)]
@@ -48,7 +54,14 @@ pub fn pty_memory_stats(store: State<'_, Arc<PtyStore>>) -> Result<MemoryStats, 
     })
 }
 
-/// Builds `(rss by pid, children by parent pid)` from a refreshed `System`.
+/// What takes the memory polakapi is responsible for, process by process, for
+/// the memory tab.
+#[tauri::command(async)]
+pub fn memory_report(store: State<'_, Arc<PtyStore>>) -> MemoryReport {
+    report::collect(&store.session_roots())
+}
+
+/// Builds `(memory by pid, children by parent pid)` from a refreshed `System`.
 /// Shared with `agent_context`, which walks the same trees for its per-pane
 /// process stats.
 pub(crate) fn tree_maps(sys: &System) -> (HashMap<u32, u64>, HashMap<u32, Vec<u32>>) {
@@ -60,7 +73,10 @@ pub(crate) fn tree_maps(sys: &System) -> (HashMap<u32, u64>, HashMap<u32, Vec<u3
         if process.thread_kind().is_some() {
             continue;
         }
-        mem_by_pid.insert(pid.as_u32(), process.memory());
+        mem_by_pid.insert(
+            pid.as_u32(),
+            footprint::process_bytes(pid.as_u32(), process.memory()),
+        );
         if let Some(parent) = process.parent() {
             children
                 .entry(parent.as_u32())

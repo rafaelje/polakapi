@@ -1,3 +1,4 @@
+import { setCliLabel } from "../../shared/cli-logos";
 import { confirmModal, promptModal } from "../../shared/ui/modal";
 import { clampPopoverToViewport } from "../../shared/ui/popover-position";
 import { isMacPlatform } from "../../shared/keyboard/shortcuts";
@@ -188,7 +189,7 @@ function createRespawnItem(
   item.type = "button";
   item.className = `pane-menu-item pane-badge--${profile.id}`;
   if (profile.id === currentCliId) item.classList.add("is-active");
-  item.textContent = profile.label;
+  setCliLabel(item, profile.id, profile.label);
   item.addEventListener("click", () => {
     dispose();
     if (profile.id === currentCliId) return;

@@ -13,6 +13,7 @@ import {
   reloadAllPanes,
 } from "../modules/terminal/terminal-batch";
 import { openInEditor, openInShell, revealFolder } from "../modules/workspaces/open-external";
+import { preferredEditor } from "../modules/settings/editor-preferences";
 import { clearProjectContextData } from "../modules/context-mode/project-data";
 import { WorkspacesController } from "../modules/workspaces/state/workspaces-controller";
 import {
@@ -29,6 +30,7 @@ import { createProjectWindows } from "./project-windows";
 import { mountBreadcrumb, type BreadcrumbHandle } from "./breadcrumb";
 import { type AppElements } from "./elements";
 import type { TerminalRouter, TerminalRouterEvent } from "./terminal-router";
+import { wireTerminalSummaries } from "./terminal-summaries-wiring";
 import { trackLastSession, type LastSessionHandle } from "./last-session";
 
 export interface WorkspacesBootstrapOptions {
@@ -141,6 +143,11 @@ export async function bootstrapWorkspaces(
     activeOnlyToggle: elements.activeProjectsOnlyToggle,
     onSuspendProject: (projectId) => router.getById(projectId)?.suspendAll(),
     onResumeProject: (projectId) => void router.getById(projectId)?.resumeAll(),
+  });
+
+  const unwireTerminalSummaries = wireTerminalSummaries({
+    router,
+    sidebarRoot: elements.sidebarLeft,
   });
 
   // Bridges native Finder drops and HTML5 URL/text drops into whichever pane
@@ -267,7 +274,7 @@ export async function bootstrapWorkspaces(
         void revealFolder(path);
       },
       onOpenInEditor: (path) => {
-        void openInEditor(path);
+        void preferredEditor().then((editor) => openInEditor(path, editor));
       },
       onOpenInShell: (path) => {
         void openInShell(path);
@@ -277,6 +284,12 @@ export async function bootstrapWorkspaces(
         if (!active) return;
         router.getById(active.id)?.setActiveCli(cliId);
         controller.setProjectActiveCli(active.id, cliId);
+      },
+      onSetTerminalView: (view) => {
+        const active = controller.getActiveProject();
+        if (!active) return;
+        router.getById(active.id)?.views.setView(view);
+        controller.setProjectTerminalView(active.id, view);
       },
     },
   });
@@ -310,6 +323,7 @@ export async function bootstrapWorkspaces(
     const manager = router.getOrCreate(project);
     router.mount(project.id, elements.gridEl);
     projectPane.setActiveCli(manager.getActiveCli());
+    projectPane.setTerminalView(manager.views.view);
     if (!restored.has(project.id)) {
       restored.add(project.id);
       const specs = project.terminals ?? [];
@@ -402,6 +416,7 @@ export async function bootstrapWorkspaces(
 
   const unsubscribe = (): void => {
     router.setTearOffHandler(null);
+    unwireTerminalSummaries();
     projectWindows.dispose();
     unwireActivation();
     terminalDrop.detach();

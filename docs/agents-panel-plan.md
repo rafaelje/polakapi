@@ -1,7 +1,7 @@
 # /agents — Feature Plan
 
-A fourth button in the agents flow sidebar (`index.html`, next to `/loop`,
-`/prompts` and `/adversarial review`) that opens an **in-app modal** with a
+A fourth button in the agents flow sidebar (`index.html`, next to `/prompts`)
+that opens an **in-app modal** with a
 library of reusable agents (e.g. "frontend reviewer", "pest test reviewer").
 Each agent bundles one or more markdown files of instructions. Clicking an
 agent **inserts its content into the currently selected terminal pane** —
@@ -13,8 +13,8 @@ agents.
 
 Decisions already made:
 
-- **Modal, not window.** `/loop`, `/prompts` and `/adversarial review` open
-  dedicated `WebviewWindow`s, but `/agents` must know *which terminal pane is
+- **Modal, not window.** `/prompts` opens a dedicated `WebviewWindow`,
+  but `/agents` must know *which terminal pane is
   focused in the main window* at click time. A separate window loses that
   context (and OS focus). The right precedent is the command palette
   (`src/modules/workspaces/command-palette/`): an overlay inside the main
@@ -27,10 +27,10 @@ Decisions already made:
   (ESC) prefix is required — a literal `[200~` prints as text.
 - **No trailing Enter.** Same convention as `terminal-drop.ts`: the user
   reviews the inserted text and presses Enter themselves.
-- **Persistence: JSON store**, mirroring `loop-profiles-store.ts`
-  (`@tauri-apps/plugin-store`, debounced full-snapshot saves, `schemaVersion`
-  guard). SQLite (`db.rs`) was considered and rejected for v1 — agents are a
-  small, manually-edited collection with no cross-session query needs.
+- **Persistence: JSON store** (`@tauri-apps/plugin-store`, debounced
+  full-snapshot saves, `schemaVersion` guard). SQLite (`db.rs`) was considered
+  and rejected for v1 — agents are a small, manually-edited collection with no
+  cross-session query needs.
 - **Module name: `src/modules/agents-library/`** to avoid confusion with the
   container `agents-flow/` (that folder owns the three existing sidebar
   buttons). The new folder owns the library UI + controller + compose.
@@ -169,14 +169,13 @@ src/modules/agents-library/
   agents-button.ts      # #open-agents click handler, mount/dispose
 
 src/shared/persistence/
-  agents-store.ts       # clone of loop-profiles-store.ts for agents.json
+  agents-store.ts       # debounced snapshot store for agents.json
   agents-store.test.ts
 ```
 
 Wiring in `src/app/app-controller.ts` (same place the other three buttons
-are mounted). The controller is created **eagerly at boot** — same pattern
-as `loop-profiles-store` — so the first open never flashes an empty list
-while `agents.json` loads:
+are mounted). The controller is created **eagerly at boot** so the first
+open never flashes an empty list while `agents.json` loads:
 
 ```ts
 this.agentsController = await createAgentsController();
@@ -201,8 +200,7 @@ export interface AgentsController {
 `create` and `update` throw on duplicate name (case-insensitive trim
 compare) so the editor can surface an inline error. Every successful
 mutation updates `updatedAt`, emits to subscribers and calls
-`queueSaveAgents(state)` (debounced 250 ms, full snapshot — identical
-semantics to `queueSaveLoopProfiles`).
+`queueSaveAgents(state)` (debounced 250 ms, full snapshot).
 
 ### 3.2 Insert target resolution
 
@@ -232,12 +230,12 @@ the modal shows a toast ("no live pane") and stays open.
 
 ## 4. Persistence
 
-`agents-store.ts` is a line-for-line adaptation of `loop-profiles-store.ts`:
+`agents-store.ts` is a debounced snapshot store:
 
 - Store file: `agents.json`, single `state` key, full snapshots.
 - `schemaVersion !== 1` → silent fallback to empty state (never break boot).
 - `queueSaveAgents` debounce 250 ms; `flushSaveAgents` snapshots `pending`
-  before any `await` (same concurrency note as workspaces/loop-profiles).
+  before any `await` (same concurrency note as workspaces).
 - Flush on `beforeunload` alongside the other stores in `lifecycle.ts`.
 
 ---
@@ -261,7 +259,7 @@ the modal shows a toast ("no live pane") and stays open.
 - `filter.test.ts` — multi-token AND, case-insensitive, matches over name +
   description + file titles + content.
 - `agents-store.test.ts` — round-trip, schema-version fallback, debounce
-  collapse (mirror `loop-profiles-store.test.ts`).
+  collapse.
 - `agents-controller.test.ts` — create/update/remove, `updatedAt` bump,
   subscriber notifications, snapshot queued per mutation, duplicate-name
   rejection.
@@ -274,6 +272,6 @@ the modal shows a toast ("no live pane") and stays open.
 ## 7. Out of scope (v1)
 
 - Importing agent files from disk / exporting to `.claude/agents/`.
-- Per-project agents (the library is global, like loop profiles).
+- Per-project agents (the library is global).
 - Variables/placeholders inside agent content (e.g. `{{branch}}`).
 - Sending Enter automatically after insert.

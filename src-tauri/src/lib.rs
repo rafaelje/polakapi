@@ -1,9 +1,9 @@
 // Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod adv_review;
 mod agent_context;
 mod agent_models;
+mod agent_runner;
 mod agent_sessions;
 mod agent_window;
 pub mod app_control;
@@ -18,8 +18,6 @@ mod fs;
 mod git_clone;
 mod git_review;
 mod git_worktree;
-mod loop_cli;
-mod loop_prompts;
 mod mcp_stdio;
 mod memory;
 mod memory_review;
@@ -33,8 +31,10 @@ mod project_windows;
 mod pty;
 mod pty_activity;
 mod pty_replay;
+mod shared_fs;
 mod shell_integration;
 mod skills;
+mod terminal_summary;
 mod update_check;
 mod usage;
 
@@ -48,10 +48,6 @@ use crate::open::ShellRegistry;
 
 use crate::awake::{keep_awake_set, AwakeState};
 
-use crate::adv_review::{
-    adv_create_run, adv_ensure_run_prompt, adv_read_run_file, adv_read_run_prompt,
-    adv_read_state_file, adv_write_run_file, adv_write_run_prompt, adv_write_state_file,
-};
 use crate::agent_context::{
     agent_context_detail, agent_context_entry, agent_context_list, agent_context_search,
 };
@@ -89,20 +85,8 @@ use crate::db::{
     prompt_list_sessions, prompt_search,
 };
 use crate::git_clone::git_clone_repo;
-use crate::git_review::{git_branch_diff, git_detect_base_ref};
 use crate::git_worktree::git_create_worktree;
-use crate::loop_cli::run_loop_agent;
-use crate::loop_prompts::{
-    loop_archive_run, loop_create_phase_dir, loop_create_run, loop_delete_phase_dir,
-    loop_discard_partial_outputs, loop_ensure_prompts_dir, loop_ensure_run_prompt,
-    loop_git_diff_snapshot, loop_list_interrupted_runs, loop_list_phase_dirs, loop_list_runs,
-    loop_read_batch_file, loop_read_global_prompt, loop_read_output_file, loop_read_phase_file,
-    loop_read_run_file, loop_read_run_prompt, loop_read_state_file, loop_reseed_global_prompt,
-    loop_reset_run_prompt_to_global, loop_validate_cli_model, loop_write_batch_file,
-    loop_write_global_prompt, loop_write_output_file, loop_write_phase_file, loop_write_run_file,
-    loop_write_run_prompt, loop_write_state_file,
-};
-use crate::memory::pty_memory_stats;
+use crate::memory::{memory_report, pty_memory_stats};
 use crate::memory_review::{memory_delete, memory_list, memory_read, memory_write};
 use crate::paste_image::save_pasted_image;
 use crate::project_windows::{
@@ -112,6 +96,7 @@ use crate::project_windows::{
 use crate::pty::PtyStore;
 use crate::pty_activity::{pty_cwds, pty_running_commands};
 use crate::skills::{skill_explain, skill_read, skill_write, skills_list};
+use crate::terminal_summary::terminal_summarize;
 use crate::update_check::update_check;
 use crate::usage::usage_summary;
 
@@ -331,6 +316,7 @@ pub fn run() {
             project_window_close,
             project_window_ready,
             pty_memory_stats,
+            memory_report,
             pty_running_commands,
             pty_cwds,
             save_pasted_image,
@@ -344,43 +330,12 @@ pub fn run() {
             open_file_in_editor,
             open_url,
             open_local_path,
-            run_loop_agent,
-            loop_ensure_prompts_dir,
-            loop_read_global_prompt,
-            loop_write_global_prompt,
-            loop_create_run,
-            loop_validate_cli_model,
-            loop_read_run_file,
-            loop_write_run_file,
-            loop_create_phase_dir,
-            loop_delete_phase_dir,
-            loop_read_phase_file,
-            loop_write_phase_file,
-            loop_list_phase_dirs,
-            loop_read_output_file,
-            loop_write_output_file,
-            loop_read_state_file,
-            loop_write_state_file,
-            loop_git_diff_snapshot,
-            loop_read_batch_file,
-            loop_write_batch_file,
-            loop_list_interrupted_runs,
-            loop_list_runs,
-            loop_reset_run_prompt_to_global,
-            loop_reseed_global_prompt,
-            loop_ensure_run_prompt,
-            loop_read_run_prompt,
-            loop_write_run_prompt,
-            loop_archive_run,
-            loop_discard_partial_outputs,
             prompt_list_sessions,
             prompt_list_by_session,
             prompt_get,
             prompt_search,
             prompt_delete_sessions,
             prompt_install_hooks,
-            git_detect_base_ref,
-            git_branch_diff,
             git_create_worktree,
             git_clone_repo,
             code_review_changes,
@@ -399,14 +354,6 @@ pub fn run() {
             code_review_prepare_review,
             code_review_processes,
             code_review_read_report,
-            adv_create_run,
-            adv_read_run_file,
-            adv_write_run_file,
-            adv_read_state_file,
-            adv_write_state_file,
-            adv_ensure_run_prompt,
-            adv_read_run_prompt,
-            adv_write_run_prompt,
             memory_list,
             memory_read,
             memory_write,
@@ -416,6 +363,7 @@ pub fn run() {
             skill_write,
             skill_explain,
             usage_summary,
+            terminal_summarize,
             update_check,
             app_menu::toggle_menu_bar,
             notifications::notification_events,

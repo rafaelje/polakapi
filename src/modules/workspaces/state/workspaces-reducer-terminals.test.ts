@@ -10,6 +10,7 @@ import {
   replaceTerminalSpecs,
   setProjectActiveCli,
   setProjectTerminalLayout,
+  setProjectTerminalView,
   updateTerminalSpec,
 } from "./workspaces-reducer";
 
@@ -82,6 +83,16 @@ describe("updateTerminalSpec with cliId", () => {
     const before = findProject(state, pid)!.project;
     state = updateTerminalSpec(state, pid, "t1", { cliId: undefined });
     expect(findProject(state, pid)!.project).toBe(before);
+  });
+});
+
+describe("setProjectTerminalView", () => {
+  it("stores tabs and clears the field when set back to grid", () => {
+    const seeded = seed();
+    let state = setProjectTerminalView(seeded.state, seeded.pid, "tabs");
+    expect(findProject(state, seeded.pid)?.project.terminalView).toBe("tabs");
+    state = setProjectTerminalView(state, seeded.pid, "grid");
+    expect(findProject(state, seeded.pid)?.project.terminalView).toBeUndefined();
   });
 });
 

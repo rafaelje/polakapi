@@ -1,3 +1,4 @@
+import { setCliLabel } from "../../shared/cli-logos";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { SerializeAddon } from "@xterm/addon-serialize";
@@ -34,6 +35,13 @@ import { type PaneCreateOptions, type PaneSnapshot } from "./types";
 
 export type { StartupCmdEditCallbacks };
 
+// Serializing the whole scrollback is by far the costliest thing a pane does
+// with its output, so a checkpoint waits for the output to pause; only a
+// stream that never pauses is checkpointed while it runs.
+const CHECKPOINT_AFTER_CHARS = 65_536;
+const CHECKPOINT_IDLE_MS = 500;
+const REPLAY_MAX_CHARS = 1_048_576;
+
 export class TerminalPane {
   ptyId = "";
   /**
@@ -62,6 +70,8 @@ export class TerminalPane {
   private checkpointScreen = "";
   private replay: string[] = [];
   private replayLength = 0;
+  private lastParsedAt = 0;
+  private checkpointTimer: ReturnType<typeof setTimeout> | null = null;
   /** Output that arrived while an adopted pane was still catching up. */
   private pendingOutput: Array<{ data: string; offset?: number }> | null = null;
   private readonly disposables: Array<{ dispose(): void }> = [];
@@ -315,7 +325,11 @@ export class TerminalPane {
   readScreen(maxLines = 80): string {
     const buffer = this.term.buffer.active;
     const lines: string[] = [];
-    for (let i = 0; i < buffer.length; i += 1) {
+    // Trailing blank rows can only fill the viewport, so rows above the last
+    // `maxLines + rows` never reach the result; skipping them keeps this cheap
+    // on a long scrollback.
+    const start = Math.max(0, buffer.length - maxLines - this.term.rows);
+    for (let i = start; i < buffer.length; i += 1) {
       lines.push(buffer.getLine(i)?.translateToString(true) ?? "");
     }
     while (lines.length > 0 && lines[lines.length - 1].trim() === "") lines.pop();
@@ -366,8 +380,24 @@ export class TerminalPane {
     this.term.write(data, () => {
       this.replay.push(data);
       this.replayLength += data.length;
-      if (this.replayLength >= 65536) this.checkpoint();
+      if (this.replayLength >= REPLAY_MAX_CHARS) this.checkpoint();
+      else if (this.replayLength >= CHECKPOINT_AFTER_CHARS) this.checkpointWhenIdle();
     });
+  }
+
+  private checkpointWhenIdle(): void {
+    this.lastParsedAt = Date.now();
+    if (this.checkpointTimer !== null) return;
+    const check = (): void => {
+      const wait = this.lastParsedAt + CHECKPOINT_IDLE_MS - Date.now();
+      if (wait > 0) {
+        this.checkpointTimer = setTimeout(check, wait);
+        return;
+      }
+      this.checkpointTimer = null;
+      if (this.replayLength >= CHECKPOINT_AFTER_CHARS) this.checkpoint();
+    };
+    this.checkpointTimer = setTimeout(check, CHECKPOINT_IDLE_MS);
   }
 
   private checkpoint(): void {
@@ -456,7 +486,7 @@ export class TerminalPane {
   private updateCliBadge(cliId: string | undefined): void {
     const profile = resolveProfile(cliId);
     this.badgeEl.className = `pane-badge pane-badge--${profile.id}`;
-    this.badgeEl.textContent = profile.label;
+    setCliLabel(this.badgeEl, profile.id, profile.label);
   }
 
   fit(): void {
@@ -546,6 +576,8 @@ export class TerminalPane {
 
   /** `keepPty` releases the rendering only; the process goes on for another window. */
   async dispose(opts?: { keepPty?: boolean }): Promise<void> {
+    if (this.checkpointTimer !== null) clearTimeout(this.checkpointTimer);
+    this.checkpointTimer = null;
     for (const disposable of this.disposables.splice(0)) {
       disposable.dispose();
     }

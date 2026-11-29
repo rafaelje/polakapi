@@ -1,9 +1,10 @@
+import { setCliLabel } from "../shared/cli-logos";
 import { ALL_PROFILES, resolveProfile } from "../modules/terminal/cli-registry";
 import {
   createProjectEmptyState,
   type EmptyStateHandle,
 } from "../modules/workspaces/panel/workspaces-empty-state";
-import type { Project } from "../modules/workspaces/state/types";
+import type { Project, TerminalView } from "../modules/workspaces/state/types";
 import {
   openProjectToolbarMenu,
   type ProjectToolbarMenuHandle,
@@ -25,6 +26,7 @@ export interface ProjectPaneCallbacks {
   onOpenInEditor(this: void, path: string): void;
   onOpenInShell(this: void, path: string): void;
   onSetActiveCli(this: void, cliId: string): void;
+  onSetTerminalView(this: void, view: TerminalView): void;
 }
 
 export interface ProjectPaneOptions {
@@ -36,6 +38,8 @@ export interface ProjectPaneOptions {
 export interface ProjectPaneHandle {
   setActiveProject(project: Project | null): void;
   setActiveCli(cliId: string): void;
+  /** Reflects the active project's Grid | Tabs choice in the toolbar. */
+  setTerminalView(view: TerminalView): void;
   setSuspendResumeCounts(liveCount: number, suspendedCount: number): void;
   /** The grid lives in the project's own window; only "bring back" applies here. */
   setDetached(detached: boolean): void;
@@ -45,6 +49,41 @@ export interface ProjectPaneHandle {
 function profileLabel(cliId: string): string {
   const profile = resolveProfile(cliId);
   return profile.kind === "shell" ? "Local terminal" : profile.label;
+}
+
+const VIEW_ICONS: Record<TerminalView, string> = {
+  grid: '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.75" y="2.25" width="5.5" height="11.5" rx="1.3"/><rect x="8.75" y="2.25" width="5.5" height="5" rx="1.3"/><rect x="8.75" y="8.75" width="5.5" height="5" rx="1.3"/></svg>',
+  tabs: '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.75" y="2.25" width="12.5" height="11.5" rx="1.3"/><path d="M1.75 6.25h12.5M6.25 2.25v4M10.25 2.25v4"/></svg>',
+};
+
+function createViewToggle(onSelect: (view: TerminalView) => void): {
+  element: HTMLDivElement;
+  buttons: Map<TerminalView, HTMLButtonElement>;
+} {
+  const element = document.createElement("div");
+  element.className = "project-toolbar-view";
+  element.setAttribute("role", "group");
+  element.setAttribute("aria-label", "Terminal layout");
+  const buttons = new Map<TerminalView, HTMLButtonElement>();
+  for (const [view, label, title] of [
+    ["grid", "Grid", "Show terminals side by side"],
+    ["tabs", "Tabs", "Show one terminal per tab"],
+  ] as const) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "project-toolbar-view-option";
+    button.dataset.view = view;
+    button.title = title;
+    button.setAttribute("aria-pressed", String(view === "grid"));
+    button.innerHTML = VIEW_ICONS[view];
+    const text = document.createElement("span");
+    text.textContent = label;
+    button.append(text);
+    button.addEventListener("click", () => onSelect(view));
+    buttons.set(view, button);
+    element.append(button);
+  }
+  return { element, buttons };
 }
 
 function createButton(className: string, label: string): HTMLButtonElement {
@@ -104,7 +143,28 @@ export function mountProjectPane(opts: ProjectPaneOptions): ProjectPaneHandle {
   actionsBtn.setAttribute("aria-haspopup", "menu");
   actionsBtn.setAttribute("aria-expanded", "false");
 
-  subToolbar.append(splitControl, spacer, status, suspendBtn, resumeBtn, actionsBtn);
+  let currentView: TerminalView = "grid";
+  const viewToggle = createViewToggle((view) => {
+    if (view === currentView) return;
+    applyView(view);
+    callbacks.onSetTerminalView(view);
+  });
+  const applyView = (view: TerminalView): void => {
+    currentView = view;
+    for (const [option, button] of viewToggle.buttons) {
+      button.setAttribute("aria-pressed", String(option === view));
+    }
+  };
+
+  subToolbar.append(
+    splitControl,
+    viewToggle.element,
+    spacer,
+    status,
+    suspendBtn,
+    resumeBtn,
+    actionsBtn,
+  );
 
   let emptyState: EmptyStateHandle | null = createProjectEmptyState();
   let currentProject: Project | null = null;
@@ -122,7 +182,7 @@ export function mountProjectPane(opts: ProjectPaneOptions): ProjectPaneHandle {
       splitControl.classList.remove(`pane-badge--${profile.id}`);
     }
     splitControl.classList.add(`pane-badge--${currentCliId}`);
-    startBtn.textContent = `Start ${profileLabel(currentCliId)}`;
+    setCliLabel(startBtn, currentCliId, `Start ${profileLabel(currentCliId)}`);
     startBtn.title = `Start ${profileLabel(currentCliId)}`;
   };
 
@@ -227,6 +287,7 @@ export function mountProjectPane(opts: ProjectPaneOptions): ProjectPaneHandle {
     suspendBtn.disabled = disabled || isDetached;
     resumeBtn.disabled = disabled || isDetached;
     actionsBtn.disabled = disabled;
+    for (const button of viewToggle.buttons.values()) button.disabled = disabled || isDetached;
   };
   setControlsDisabled(true);
 
@@ -247,6 +308,9 @@ export function mountProjectPane(opts: ProjectPaneOptions): ProjectPaneHandle {
     },
     setActiveCli(cliId: string): void {
       setProfile(cliId);
+    },
+    setTerminalView(view: TerminalView): void {
+      applyView(view);
     },
     setSuspendResumeCounts(liveCount: number, suspendedCount: number): void {
       showResume = liveCount === 0 && suspendedCount > 0;

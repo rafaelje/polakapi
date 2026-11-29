@@ -152,7 +152,7 @@ it already owns the seams that implementation has to beg for:
   (`db/hooks.rs`)
 - SQLite with `rusqlite` bundled, already open as `State<Mutex<Db>>`
 - atomic project-file writers with path-component guards
-  (`loop_prompts::write_atomic`, `is_safe_run_id`)
+  (`shared_fs::write_atomic`, `is_safe_run_id`)
 - a live per-pane context panel (`src/modules/agent-context/`) that can show the
   savings as they happen
 
@@ -396,13 +396,11 @@ Per your requirement, two tiers with an explicit promotion step.
 
 **Tier 1 — ephemeral (default).**
 `<temp>/polakapi/ctx/<pty-id>/` — artifacts plus a per-session SQLite file.
-Deleted when the pane closes and on app start for dead sessions. Precedent:
-`loop_cli/process.rs:96` already writes to temp.
+Deleted when the pane closes and on app start for dead sessions.
 
 **Tier 2 — durable, inside the project.**
-`<project>/.polakapi/ctx/<session>/`, following the `.loop/` and `.adversarial/`
-precedent (`loop_prompts/runs.rs:46`, `adv_review.rs:68`) and reusing
-`write_atomic` with the same path-component guards.
+`<project>/.polakapi/ctx/<session>/`, with the same path-component guards
+used elsewhere when writing project-scoped data.
 
 Promotion triggers, all configurable:
 
@@ -415,8 +413,7 @@ Promotion copies the artifacts and re-points the store; it never moves data out
 of the project once promoted.
 
 **Git ignoring.** The app has never touched a user's `.gitignore` — grepping the
-sources returns zero hits, and `docs/adversarial-review-plan.md:316` records
-that as a deliberate non-decision. Rather than break that, write the directory
+sources returns zero hits. Rather than break that, write the directory
 so that it ignores itself:
 
 ```

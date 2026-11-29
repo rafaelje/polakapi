@@ -1,3 +1,5 @@
+import { setCliLabel } from "../shared/cli-logos";
+
 export interface ProjectToolbarMenuItem {
   id?: string;
   label: string;
@@ -39,7 +41,8 @@ export function openProjectToolbarMenu(opts: ProjectToolbarMenuOptions): Project
     const button = document.createElement("button");
     button.type = "button";
     button.className = "pane-menu-item project-toolbar-menu-item";
-    button.textContent = item.label;
+    if (item.profileId) setCliLabel(button, item.profileId, item.label);
+    else button.textContent = item.label;
     button.disabled = item.disabled === true;
     if (item.id) button.id = item.id;
     if (item.profileId) {

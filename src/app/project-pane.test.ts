@@ -19,6 +19,7 @@ function callbacks(): ProjectPaneCallbacks {
     onOpenInEditor: vi.fn(),
     onOpenInShell: vi.fn(),
     onSetActiveCli: vi.fn(),
+    onSetTerminalView: vi.fn(),
   };
 }
 
@@ -64,6 +65,33 @@ describe("project toolbar", () => {
     start?.click();
 
     expect(handlers.onAddTerminal).toHaveBeenCalledOnce();
+  });
+
+  it("switches the project between grid and tabs from the toolbar", () => {
+    const { handlers, pane } = mount();
+    pane.setActiveProject(project());
+    const option = (view: string) =>
+      document.querySelector<HTMLButtonElement>(
+        `.project-toolbar-view-option[data-view="${view}"]`,
+      )!;
+    expect(option("grid").getAttribute("aria-pressed")).toBe("true");
+
+    option("tabs").click();
+    expect(handlers.onSetTerminalView).toHaveBeenCalledWith("tabs");
+    expect(option("tabs").getAttribute("aria-pressed")).toBe("true");
+    expect(option("grid").getAttribute("aria-pressed")).toBe("false");
+
+    option("tabs").click();
+    expect(handlers.onSetTerminalView).toHaveBeenCalledOnce();
+
+    pane.setTerminalView("grid");
+    expect(option("grid").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("disables the layout toggle without an active project", () => {
+    mount();
+    const options = document.querySelectorAll<HTMLButtonElement>(".project-toolbar-view-option");
+    expect([...options].every((button) => button.disabled)).toBe(true);
   });
 
   it("changes the active profile from the integrated menu", () => {

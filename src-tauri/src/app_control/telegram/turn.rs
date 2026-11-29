@@ -4,9 +4,9 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 
+use crate::agent_runner::parsers::{extract_codex_error, parse_claude_json};
 use crate::app_control::child::{self, Limit};
 use crate::app_control::home::LaunchSpec;
-use crate::loop_cli::parsers::{extract_codex_error, parse_claude_json};
 use crate::platform_command;
 
 // One headless agent turn: spawn the CLI in the agent home, write the prompt

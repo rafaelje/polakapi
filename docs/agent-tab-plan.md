@@ -4,8 +4,8 @@ The bottom panel's **agent** tab runs any installed AI CLI (claude, codex,
 cursor-agent, gemini, opencode) with a set of MCP tools that act on the running
 polakapi: list and reorganize workspaces and projects, select a project, create
 worktrees as projects, open terminals and send text to them, read what a pane
-shows, inspect live agents' context, read skills and memory files, start and
-poll adversarial reviews, and switch context mode.
+shows, inspect live agents' context, read skills and memory files, and switch
+context mode.
 
 ## 1. Moving parts
 
@@ -69,7 +69,7 @@ Verified end to end on Linux: Claude Code in print mode called
 and reported the live state. cursor-agent reached the model with `--trust`
 (the account was out of quota). gemini needs an interactive login first.
 
-## 3. Tool catalog (28)
+## 3. Tool catalog (24)
 
 - Workspaces: `polakapi_overview`, `polakapi_select_project`,
   `polakapi_create_workspace`, `polakapi_rename_workspace`,
@@ -83,10 +83,6 @@ and reported the live state. cursor-agent reached the model with `--trust`
 - Libraries and context: `polakapi_skills_list`, `polakapi_skill_read`,
   `polakapi_memory_list`, `polakapi_memory_read`, `polakapi_agent_context`,
   `polakapi_agent_context_search`, `polakapi_agent_context_entry`.
-- Adversarial review: `polakapi_adversarial_start`,
-  `polakapi_adversarial_status`, `polakapi_adversarial_findings`,
-  `polakapi_adversarial_abort`. Runs use the same scheduler and run directory
-  as the window (`adversarial-runner.ts`), so the window can open them later.
 - Context mode: `polakapi_context_mode_status`, `polakapi_context_mode_set`.
 
 ## 4. Files
@@ -95,7 +91,7 @@ and reported the live state. cursor-agent reached the model with `--trust`
   `home.rs`, `detect.rs`), `src-tauri/src/mcp_stdio.rs`,
   `src-tauri/resources/agent-home/AGENTS.md`.
 - TypeScript: `src/modules/app-agent/` (`agent-panel.ts`,
-  `control-bridge.ts`, `adversarial-runner.ts`, `tools/*`),
+  `control-bridge.ts`, `tools/*`),
   `src/styles/agent-panel.css`.
 - Touched: bottom panel (new tab), `cli-registry.ts` (gemini profile),
   `pty_activity.rs` (gemini in the AI CLI allowlist), `TerminalPane.readScreen`,
@@ -104,8 +100,7 @@ and reported the live state. cursor-agent reached the model with `--trust`
 ## 5. Not in v1
 
 - Deleting projects, workspaces or terminals through tools.
-- Streaming tool results (every call returns when it is done; adversarial
-  reviews are polled).
+- Streaming tool results (every call returns when it is done).
 - Project windows: the bridge lives in the main window only, which is also
   where the workspaces state lives.
 

@@ -1,5 +1,6 @@
 import { mountAgentPanel, type AgentPanelHandle } from "../app-agent/agent-panel";
 import { createAgentWindowLink } from "../app-agent/agent-window-link";
+import { mountRamPanel, type RamPanelHandle, type RamPanelOptions } from "../ram/ram-panel";
 import { mountShellPanel, type ShellPanelHandle } from "../shell/shell-panel";
 import { mountUsagePanel, type UsagePanelHandle } from "../usage/usage-panel";
 import { BOTTOM_TABS, isBottomTab, type BottomTab } from "./types";
@@ -10,7 +11,8 @@ import { BOTTOM_TABS, isBottomTab, type BottomTab } from "./types";
 // delegated to the shell-panel and agent-panel modules, which own their
 // TerminalPane lifecycle. The usage tab is delegated to the usage-panel
 // module, which lazy-loads the Rust `usage_summary` command on first
-// activation.
+// activation. The memory tab is the ram-panel module, which reads the Rust
+// `memory_report` command while it is on screen.
 
 export interface BottomPanelOptions {
   /** Persist active tab on switch. */
@@ -21,6 +23,8 @@ export interface BottomPanelOptions {
   initialAgentCli?: string;
   /** Persist the agent tab's CLI choice. */
   onAgentCliChange?: (cli: string) => void;
+  /** What the memory tab needs from the terminals it reports on. */
+  memory?: Omit<RamPanelOptions, "isVisible">;
 }
 
 export interface BottomPanelHandle {
@@ -50,7 +54,8 @@ export function mountBottomPanel(opts: BottomPanelOptions = {}): BottomPanelHand
   const shellHost = tabPanels.get("shell");
   const agentHost = tabPanels.get("agent");
   const usageHost = tabPanels.get("usage");
-  if (!shellHost || !agentHost || !usageHost) return null;
+  const memoryHost = tabPanels.get("memory");
+  if (!shellHost || !agentHost || !usageHost || !memoryHost) return null;
 
   let activeTab: BottomTab = opts.initialTab ?? "notes";
   let disposed = false;
@@ -71,6 +76,10 @@ export function mountBottomPanel(opts: BottomPanelOptions = {}): BottomPanelHand
   if (agentTabButton) agent.addTearOffHandle(agentTabButton);
   const usage: UsagePanelHandle = mountUsagePanel(usageHost, {
     isVisible: () => !disposed && activeTab === "usage",
+  });
+  const memory: RamPanelHandle = mountRamPanel(memoryHost, {
+    ...opts.memory,
+    isVisible: () => !disposed && activeTab === "memory",
   });
 
   const setButtonState = (tab: BottomTab): void => {
@@ -97,6 +106,7 @@ export function mountBottomPanel(opts: BottomPanelOptions = {}): BottomPanelHand
     if (tab === "shell") shell.activate();
     if (tab === "agent") agent.activate();
     if (tab === "usage") usage.activate();
+    if (tab === "memory") memory.activate();
     if (changed) opts.onTabChange?.(tab);
   };
 
@@ -116,6 +126,7 @@ export function mountBottomPanel(opts: BottomPanelOptions = {}): BottomPanelHand
   if (activeTab === "shell") shell.activate();
   if (activeTab === "agent") agent.activate();
   if (activeTab === "usage") usage.activate();
+  if (activeTab === "memory") memory.activate();
 
   return {
     setActiveTab,
@@ -134,6 +145,7 @@ export function mountBottomPanel(opts: BottomPanelOptions = {}): BottomPanelHand
         btn.removeEventListener("click", onButtonClick);
       }
       usage.dispose();
+      memory.dispose();
       agentWindow.dispose();
       await Promise.all([shell.dispose(), agent.dispose()]);
     },

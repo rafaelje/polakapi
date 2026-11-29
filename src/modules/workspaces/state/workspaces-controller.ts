@@ -33,6 +33,7 @@ import type {
   ProjectId,
   TerminalLayoutNode,
   TerminalSpec,
+  TerminalView,
   Workspace,
   WorkspaceId,
   WorkspacesEvent,
@@ -69,6 +70,7 @@ import {
   setActiveProject,
   setProjectActiveCli,
   setProjectTerminalLayout,
+  setProjectTerminalView,
   setProjectColor,
   setProjectNotes,
   setProjectPathInvalid,
@@ -368,6 +370,8 @@ export class WorkspacesController {
     this.commit(setProjectActiveCli(this.state, projectId, cliId));
   setProjectTerminalLayout = (projectId: ProjectId, layout: TerminalLayoutNode | null): void =>
     this.commit(setProjectTerminalLayout(this.state, projectId, layout));
+  setProjectTerminalView = (projectId: ProjectId, view: TerminalView): void =>
+    this.commit(setProjectTerminalView(this.state, projectId, view));
 
   // F3: per-project notes. The debounce lives in the notes panel (400ms), so
   // each call here is already coalesced — we just commit and let the existing

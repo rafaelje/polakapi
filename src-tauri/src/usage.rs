@@ -1,9 +1,12 @@
+use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::platform_command;
@@ -12,13 +15,21 @@ mod claude_oauth;
 mod codex_jsonl;
 mod codex_oauth;
 mod cursor_api;
+mod file_cache;
+mod gemini_quota;
+mod gemini_sessions;
 mod time;
 pub use claude_oauth::ClaudeAuthoritative;
 pub use cursor_api::CursorSummary;
+pub use gemini_quota::GeminiSummary;
 
-use codex_jsonl::{codex_limits_from_default, collect_codex_from_default};
+use codex_jsonl::codex_from_default;
 #[cfg(test)]
 pub(crate) use codex_jsonl::{codex_limits_from_dir, collect_codex_from_dir};
+use file_cache::FileCache;
+use gemini_sessions::collect_gemini_from_default;
+#[cfg(test)]
+pub(crate) use gemini_sessions::{collect_gemini_from_dir, gemini_tokens};
 use time::{as_u64, date_from_iso, unknown_date};
 
 #[cfg(test)]
@@ -40,6 +51,8 @@ use time::iso_to_epoch_seconds;
 //     rate_limits:{primary,secondary,plan_type,...}}`. `last_token_usage` is
 //     per-turn (not cumulative); `rate_limits` is authoritative and comes
 //     straight from OpenAI, so we surface the most recent one as-is.
+//   - Gemini CLI: ~/.gemini/tmp/<project>/chats/ session recordings (JSON or
+//     JSONL depending on the CLI version); see `gemini_sessions`.
 //   - Cursor: no local session ledger — daily tokens and plan usage come from
 //     the cursor.com dashboard API using the local Cursor login (see
 //     `cursor_api`).
@@ -83,6 +96,7 @@ pub struct DailyBucket {
     pub claude: TokenTotals,
     pub codex: TokenTotals,
     pub cursor: TokenTotals,
+    pub gemini: TokenTotals,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
@@ -91,6 +105,7 @@ pub struct ProviderTotals {
     pub claude: TokenTotals,
     pub codex: TokenTotals,
     pub cursor: TokenTotals,
+    pub gemini: TokenTotals,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -158,6 +173,9 @@ pub struct UsageReport {
     /// Cursor plan usage from the cursor.com dashboard API; `None` when no
     /// local Cursor login (IDE or cursor-agent) was found.
     pub cursor_summary: Option<CursorSummary>,
+    /// Gemini CLI plan quota from the Code Assist API; `None` when no local
+    /// Gemini login was found.
+    pub gemini_summary: Option<GeminiSummary>,
     /// Server-reported "now" seconds so the UI countdown stays aligned with
     /// the Rust timestamps we returned above.
     pub now_seconds: i64,
@@ -165,43 +183,46 @@ pub struct UsageReport {
 
 #[tauri::command]
 pub async fn usage_summary() -> Result<UsageReport, String> {
-    let claude_daily = tokio::task::spawn_blocking(collect_claude_from_default);
-    let codex_daily = tokio::task::spawn_blocking(collect_codex_from_default);
-    let claude_block = tokio::task::spawn_blocking(claude_block_from_default);
-    let codex_limits = tokio::task::spawn_blocking(codex_limits_from_default);
+    let claude_local = tokio::task::spawn_blocking(claude_from_default);
+    let codex_local = tokio::task::spawn_blocking(codex_from_default);
+    let gemini_daily = tokio::task::spawn_blocking(collect_gemini_from_default);
     let claude_authoritative = claude_oauth::fetch();
     let codex_authoritative = codex_oauth::fetch();
     let cursor_data = cursor_api::fetch();
+    let gemini_quota = gemini_quota::fetch();
     let (
-        claude_daily,
-        codex_daily,
-        claude_block,
-        codex_limits,
+        claude_local,
+        codex_local,
+        gemini_daily,
         claude_authoritative,
         codex_authoritative,
         cursor_data,
+        gemini_quota,
     ) = tokio::join!(
-        claude_daily,
-        codex_daily,
-        claude_block,
-        codex_limits,
+        claude_local,
+        codex_local,
+        gemini_daily,
         claude_authoritative,
         codex_authoritative,
-        cursor_data
+        cursor_data,
+        gemini_quota
     );
 
     let mut merged: BTreeMap<String, DailyBucket> = BTreeMap::new();
     let mut totals = ProviderTotals::default();
     let mut warnings = Vec::new();
 
-    match claude_daily.unwrap_or_else(|error| Err(format!("claude task failed: {error}"))) {
-        Ok(days) => {
+    let mut claude_block = None;
+    match claude_local.unwrap_or_else(|error| Err(format!("claude task failed: {error}"))) {
+        Ok((days, block)) => {
+            claude_block = block;
             for (date, tokens) in days {
                 let bucket = merged.entry(date.clone()).or_insert_with(|| DailyBucket {
                     date,
                     claude: TokenTotals::default(),
                     codex: TokenTotals::default(),
                     cursor: TokenTotals::default(),
+                    gemini: TokenTotals::default(),
                 });
                 bucket.claude.add(&tokens);
                 totals.claude.add(&tokens);
@@ -213,14 +234,17 @@ pub async fn usage_summary() -> Result<UsageReport, String> {
         }),
     }
 
-    match codex_daily.unwrap_or_else(|error| Err(format!("codex task failed: {error}"))) {
-        Ok(days) => {
+    let mut snapshot_limits = None;
+    match codex_local.unwrap_or_else(|error| Err(format!("codex task failed: {error}"))) {
+        Ok((days, limits)) => {
+            snapshot_limits = limits;
             for (date, tokens) in days {
                 let bucket = merged.entry(date.clone()).or_insert_with(|| DailyBucket {
                     date,
                     claude: TokenTotals::default(),
                     codex: TokenTotals::default(),
                     cursor: TokenTotals::default(),
+                    gemini: TokenTotals::default(),
                 });
                 bucket.codex.add(&tokens);
                 totals.codex.add(&tokens);
@@ -228,6 +252,26 @@ pub async fn usage_summary() -> Result<UsageReport, String> {
         }
         Err(message) => warnings.push(UsageWarning {
             provider: "codex".to_string(),
+            message,
+        }),
+    }
+
+    match gemini_daily.unwrap_or_else(|error| Err(format!("gemini task failed: {error}"))) {
+        Ok(days) => {
+            for (date, tokens) in days {
+                let bucket = merged.entry(date.clone()).or_insert_with(|| DailyBucket {
+                    date,
+                    claude: TokenTotals::default(),
+                    codex: TokenTotals::default(),
+                    cursor: TokenTotals::default(),
+                    gemini: TokenTotals::default(),
+                });
+                bucket.gemini.add(&tokens);
+                totals.gemini.add(&tokens);
+            }
+        }
+        Err(message) => warnings.push(UsageWarning {
+            provider: "gemini".to_string(),
             message,
         }),
     }
@@ -246,6 +290,7 @@ pub async fn usage_summary() -> Result<UsageReport, String> {
                     claude: TokenTotals::default(),
                     codex: TokenTotals::default(),
                     cursor: TokenTotals::default(),
+                    gemini: TokenTotals::default(),
                 });
                 bucket.cursor.add(&tokens);
                 totals.cursor.add(&tokens);
@@ -266,30 +311,6 @@ pub async fn usage_summary() -> Result<UsageReport, String> {
     // Newest first for the UI's "last N days" slice.
     daily.sort_by(|a, b| b.date.cmp(&a.date));
 
-    let claude_block = match claude_block
-        .unwrap_or_else(|error| Err(format!("claude block task failed: {error}")))
-    {
-        Ok(block) => block,
-        Err(message) => {
-            warnings.push(UsageWarning {
-                provider: "claude".to_string(),
-                message,
-            });
-            None
-        }
-    };
-    let snapshot_limits = match codex_limits
-        .unwrap_or_else(|error| Err(format!("codex limits task failed: {error}")))
-    {
-        Ok(limits) => limits,
-        Err(message) => {
-            warnings.push(UsageWarning {
-                provider: "codex".to_string(),
-                message,
-            });
-            None
-        }
-    };
     // Prefer the live authoritative fetch when available; the JSONL snapshot
     // is our fallback for offline / unsigned-in users. Warnings from the
     // live path are surfaced so a broken auth can be diagnosed.
@@ -316,6 +337,17 @@ pub async fn usage_summary() -> Result<UsageReport, String> {
         }
     };
 
+    let gemini_summary = match gemini_quota {
+        Ok(value) => value,
+        Err(message) => {
+            warnings.push(UsageWarning {
+                provider: "gemini".to_string(),
+                message,
+            });
+            None
+        }
+    };
+
     Ok(UsageReport {
         daily,
         totals,
@@ -324,6 +356,7 @@ pub async fn usage_summary() -> Result<UsageReport, String> {
         claude_block,
         claude_authoritative,
         cursor_summary,
+        gemini_summary,
         now_seconds: now_seconds(),
     })
 }
@@ -340,38 +373,76 @@ fn home_dir() -> Result<PathBuf, String> {
         .ok_or_else(|| "user home directory is unavailable".to_string())
 }
 
-fn collect_claude_from_default() -> Result<BTreeMap<String, TokenTotals>, String> {
-    let root = home_dir()?.join(".claude/projects");
-    collect_claude_from_dir(&root)
+type ClaudeUsage = (BTreeMap<String, TokenTotals>, Option<ClaudeBlock>);
+
+/// What one Claude session file contributes: its daily totals, and the lines
+/// from `window_start` on, which is all the 5-hour block ever looks at.
+#[derive(Default)]
+struct ClaudeFileUsage {
+    days: BTreeMap<String, TokenTotals>,
+    window_start: i64,
+    /// Timestamp of every line in the window, with or without usage.
+    activity: Vec<i64>,
+    usage_lines: Vec<ClaudeUsageLine>,
 }
 
+struct ClaudeUsageLine {
+    timestamp: i64,
+    /// The line's `message.id`, numbered per file.
+    message: Option<u32>,
+    tokens: TokenTotals,
+}
+
+fn claude_from_default() -> Result<ClaudeUsage, String> {
+    static CACHE: OnceLock<Mutex<FileCache<ClaudeFileUsage>>> = OnceLock::new();
+    let root = home_dir()?.join(".claude/projects");
+    let mut cache = CACHE.get_or_init(Default::default).lock();
+    claude_from_dir(&root, now_seconds(), &mut cache)
+}
+
+fn claude_from_dir(
+    root: &Path,
+    now: i64,
+    cache: &mut FileCache<ClaudeFileUsage>,
+) -> Result<ClaudeUsage, String> {
+    if !root.exists() {
+        // Absence of the store is fine: the CLI may not be installed yet.
+        return Ok((BTreeMap::new(), None));
+    }
+    let mut files = Vec::new();
+    collect_jsonl_files(root, &mut files)?;
+    let cutoff = now - CLAUDE_BLOCK_SECONDS;
+    cache.sync(
+        &files,
+        |usage| usage.window_start <= cutoff,
+        |path| parse_claude_file(path, cutoff),
+    );
+    let mut days: BTreeMap<String, TokenTotals> = BTreeMap::new();
+    for (usage, _) in cache.values(&files) {
+        for (date, tokens) in &usage.days {
+            days.entry(date.clone()).or_default().add(tokens);
+        }
+    }
+    let block = claude_block(cache.values(&files).map(|(usage, _)| usage), now);
+    Ok((days, block))
+}
+
+#[cfg(test)]
 pub(crate) fn collect_claude_from_dir(
     root: &Path,
 ) -> Result<BTreeMap<String, TokenTotals>, String> {
-    if !root.exists() {
-        // Absence of the store is fine: the CLI may not be installed yet.
-        return Ok(BTreeMap::new());
-    }
-    let mut files = Vec::new();
-    collect_jsonl_files(root, &mut files)?;
-    let mut days: BTreeMap<String, TokenTotals> = BTreeMap::new();
-    for path in files {
-        parse_claude_file(&path, &mut days);
-    }
-    Ok(days)
+    claude_from_dir(root, now_seconds(), &mut FileCache::default()).map(|(days, _)| days)
 }
 
-fn claude_block_from_default() -> Result<Option<ClaudeBlock>, String> {
-    let root = home_dir()?.join(".claude/projects");
-    claude_block_from_dir(&root, now_seconds())
-}
-
+#[cfg(test)]
 pub(crate) fn claude_block_from_dir(root: &Path, now: i64) -> Result<Option<ClaudeBlock>, String> {
-    if !root.exists() {
-        return Ok(None);
-    }
-    let mut files = Vec::new();
-    collect_jsonl_files(root, &mut files)?;
+    claude_from_dir(root, now, &mut FileCache::default()).map(|(_, block)| block)
+}
+
+fn claude_block<'a>(
+    files: impl Iterator<Item = &'a ClaudeFileUsage>,
+    now: i64,
+) -> Option<ClaudeBlock> {
     let cutoff = now - CLAUDE_BLOCK_SECONDS;
     // Two parallel streams: `activity` covers ANY timestamped line so we can
     // pin the block start to the same instant Claude Code itself uses
@@ -379,19 +450,23 @@ pub(crate) fn claude_block_from_dir(root: &Path, now: i64) -> Result<Option<Clau
     // `usage_events` is the subset that carried token counters.
     let mut activity: Vec<i64> = Vec::new();
     let mut usage_events: Vec<(i64, TokenTotals)> = Vec::new();
-    for path in files {
-        collect_claude_events(&path, cutoff, &mut activity, &mut usage_events);
-    }
-    if activity.is_empty() {
-        return Ok(None);
+    for file in files {
+        activity.extend(file.activity.iter().filter(|ts| **ts >= cutoff));
+        let mut seen: HashSet<u32> = HashSet::new();
+        for line in &file.usage_lines {
+            if line.timestamp < cutoff {
+                continue;
+            }
+            if line.message.is_some_and(|id| !seen.insert(id)) {
+                continue;
+            }
+            usage_events.push((line.timestamp, line.tokens));
+        }
     }
     activity.sort_unstable();
-    let Some(started_at) = activity
+    let started_at = activity
         .into_iter()
-        .find(|ts| *ts + CLAUDE_BLOCK_SECONDS > now)
-    else {
-        return Ok(None);
-    };
+        .find(|ts| *ts + CLAUDE_BLOCK_SECONDS > now)?;
     let end = started_at + CLAUDE_BLOCK_SECONDS;
     let mut tokens = TokenTotals::default();
     for (ts, ev_tokens) in usage_events {
@@ -399,11 +474,11 @@ pub(crate) fn claude_block_from_dir(root: &Path, now: i64) -> Result<Option<Clau
             tokens.add(&ev_tokens);
         }
     }
-    Ok(Some(ClaudeBlock {
+    Some(ClaudeBlock {
         started_at,
         ends_at: end,
         tokens,
-    }))
+    })
 }
 
 fn collect_jsonl_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
@@ -426,81 +501,61 @@ fn collect_jsonl_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), Strin
     Ok(())
 }
 
-fn parse_claude_file(path: &Path, days: &mut BTreeMap<String, TokenTotals>) {
+fn parse_claude_file(path: &Path, window_start: i64) -> ClaudeFileUsage {
+    let mut parsed = ClaudeFileUsage {
+        window_start,
+        ..Default::default()
+    };
     let Ok(file) = File::open(path) else {
-        return;
+        return parsed;
     };
     // Message ids often repeat across consecutive assistant lines of the same
     // request. Dedup per-file so we count each request once.
-    let mut seen: HashSet<String> = HashSet::new();
+    let mut messages: HashMap<String, u32> = HashMap::new();
     for line in BufReader::new(file).lines().map_while(Result::ok) {
         let Ok(event) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
-        let Some(usage) = event.pointer("/message/usage") else {
-            continue;
-        };
-        if let Some(id) = event
-            .pointer("/message/id")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-        {
-            if !seen.insert(id) {
-                continue;
-            }
-        }
-        let date = event
-            .get("timestamp")
-            .and_then(Value::as_str)
-            .and_then(date_from_iso)
-            .unwrap_or_else(unknown_date);
-        let tokens = claude_usage_tokens(usage);
-        days.entry(date).or_default().add(&tokens);
-    }
-}
-
-fn collect_claude_events(
-    path: &Path,
-    cutoff_seconds: i64,
-    activity: &mut Vec<i64>,
-    usage_events: &mut Vec<(i64, TokenTotals)>,
-) {
-    let Ok(file) = File::open(path) else {
-        return;
-    };
-    let mut seen: HashSet<String> = HashSet::new();
-    for line in BufReader::new(file).lines().map_while(Result::ok) {
-        let Ok(event) = serde_json::from_str::<Value>(&line) else {
-            continue;
-        };
-        let Some(ts) = event
-            .get("timestamp")
-            .and_then(Value::as_str)
-            .and_then(iso_to_epoch_seconds)
-        else {
-            continue;
-        };
-        if ts < cutoff_seconds {
-            continue;
-        }
+        let timestamp = event.get("timestamp").and_then(Value::as_str);
         // Any timestamped event counts as activity for pinning block start:
         // Claude Code's 5-hour session starts when the user sends the first
         // message of the session, not when the model first replies.
-        activity.push(ts);
+        let in_window = timestamp
+            .and_then(iso_to_epoch_seconds)
+            .filter(|ts| *ts >= window_start);
+        if let Some(ts) = in_window {
+            parsed.activity.push(ts);
+        }
         let Some(usage) = event.pointer("/message/usage") else {
             continue;
         };
-        if let Some(id) = event
-            .pointer("/message/id")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-        {
-            if !seen.insert(id) {
-                continue;
+        let tokens = claude_usage_tokens(usage);
+        let (message, repeated) = match event.pointer("/message/id").and_then(Value::as_str) {
+            Some(id) => {
+                let next = messages.len() as u32;
+                match messages.entry(id.to_string()) {
+                    Entry::Occupied(entry) => (Some(*entry.get()), true),
+                    Entry::Vacant(entry) => (Some(*entry.insert(next)), false),
+                }
             }
+            None => (None, false),
+        };
+        if let Some(ts) = in_window {
+            parsed.usage_lines.push(ClaudeUsageLine {
+                timestamp: ts,
+                message,
+                tokens,
+            });
         }
-        usage_events.push((ts, claude_usage_tokens(usage)));
+        if repeated {
+            continue;
+        }
+        let date = timestamp
+            .and_then(date_from_iso)
+            .unwrap_or_else(unknown_date);
+        parsed.days.entry(date).or_default().add(&tokens);
     }
+    parsed
 }
 
 fn claude_usage_tokens(usage: &Value) -> TokenTotals {

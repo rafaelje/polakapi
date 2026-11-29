@@ -17,6 +17,20 @@
   --cli-codex: #10a37f;
   --cli-opencode: #7cc4ff;
   --cli-cursor: #e0e0e0;
+  --cli-gemini: #e04fbe;
+}
+
+/* Brand mark + name, used wherever a CLI is named (see shared/cli-logos.ts). */
+.cli-labeled {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.cli-logo {
+  flex: none;
+  display: block;
 }
 
 * {

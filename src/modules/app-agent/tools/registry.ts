@@ -2,7 +2,6 @@ import { stringifyError } from "../../../shared/errors";
 import { commandTools } from "./command-tools";
 import { contextModeTools } from "./context-mode-tools";
 import { libraryTools } from "./library-tools";
-import { reviewTools } from "./review-tools";
 import { terminalTools } from "./terminal-tools";
 import {
   ToolError,
@@ -35,8 +34,6 @@ export const READONLY_TOOLS: ReadonlySet<string> = new Set([
   "polakapi_agent_context",
   "polakapi_agent_context_search",
   "polakapi_agent_context_entry",
-  "polakapi_adversarial_status",
-  "polakapi_adversarial_findings",
   "polakapi_context_mode_status",
 ]);
 
@@ -60,7 +57,6 @@ export function allTools(): ToolDef[] {
     ...terminalTools,
     ...commandTools,
     ...libraryTools,
-    ...reviewTools,
     ...contextModeTools,
   ];
 }

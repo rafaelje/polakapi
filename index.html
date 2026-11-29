@@ -99,11 +99,7 @@
             <aside class="sidebar sidebar-right" id="sidebar-right">
               <div class="sidebar-title">agents flow</div>
               <div class="agents-flow-actions">
-                <button type="button" class="agents-flow-btn" id="open-loop">/loop</button>
                 <button type="button" class="agents-flow-btn" id="open-sessions">/sessions</button>
-                <button type="button" class="agents-flow-btn" id="open-adversarial-review">
-                  /adversarial review
-                </button>
                 <button type="button" class="agents-flow-btn" id="open-agents">/agents</button>
                 <button type="button" class="agents-flow-btn" id="open-skills">/skills</button>
                 <button type="button" class="agents-flow-btn" id="open-memory">/memory</button>
@@ -153,6 +149,15 @@
               >
                 usage
               </button>
+              <button
+                type="button"
+                class="bottom-tab"
+                role="tab"
+                data-tab="memory"
+                aria-selected="false"
+              >
+                memory
+              </button>
             </div>
             <div class="bottom-tab-panel" data-tab-panel="notes">
               <textarea class="notes-body" placeholder="Write notes here…"></textarea>
@@ -160,6 +165,7 @@
             <div class="bottom-tab-panel" data-tab-panel="shell" hidden></div>
             <div class="bottom-tab-panel" data-tab-panel="agent" hidden></div>
             <div class="bottom-tab-panel" data-tab-panel="usage" hidden></div>
+            <div class="bottom-tab-panel" data-tab-panel="memory" hidden></div>
           </section>
         </div>
       </div>

@@ -336,6 +336,7 @@ export {
   replaceTerminalSpecs,
   setProjectActiveCli,
   setProjectTerminalLayout,
+  setProjectTerminalView,
   updateTerminalSpec,
 } from "./workspaces-reducer-terminals";
 

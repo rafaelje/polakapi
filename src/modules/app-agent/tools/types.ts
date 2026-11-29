@@ -1,6 +1,5 @@
 import type { TerminalRouter } from "../../../app/terminal-router";
 import type { WorkspacesController } from "../../workspaces/state/workspaces-controller";
-import type { AdversarialRunner } from "../adversarial-runner";
 
 // A tool is a JSON-schema'd function the operator agent can call through the
 // `polakapi` MCP server. The schema is what the CLI shows the model, so it is
@@ -16,7 +15,6 @@ export interface ToolSchema {
 export interface ToolContext {
   getController(): WorkspacesController | null;
   router: TerminalRouter;
-  adversarial: AdversarialRunner;
 }
 
 export type ToolArgs = Record<string, unknown>;

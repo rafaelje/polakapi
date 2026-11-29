@@ -3,6 +3,7 @@
 @import "./styles/workspaces.css";
 @import "./styles/project-pane.css";
 @import "./styles/pane-badge.css";
+@import "./styles/terminal-tabs.css";
 @import "./styles/terminal-search.css";
 @import "./styles/appearance.css";
 @import "./styles/command-palette.css";
@@ -11,5 +12,6 @@
 @import "./styles/skills-modal.css";
 @import "./styles/memory-modal.css";
 @import "./styles/usage.css";
+@import "./styles/ram.css";
 @import "./styles/agent-panel.css";
 @import "./styles/updates.css";

@@ -40,6 +40,8 @@ export interface Project {
    * treated as "shell". Persisted so the chip selection survives restart.
    */
   activeCliId?: string;
+  /** How the terminals are shown; undefined is the split grid. */
+  terminalView?: "tabs";
   /**
    * F3: per-project notes body. Undefined is treated as ''. Persisted in
    * workspaces.json. Optional/additive — projects created before F3 simply
@@ -50,6 +52,9 @@ export interface Project {
   // Sidebar folder this project is grouped under. Undefined = ungrouped.
   folderId?: FolderId;
 }
+
+/** Split grid (default) or one terminal per tab. */
+export type TerminalView = "grid" | "tabs";
 
 // Single-level grouping of projects in a workspace, backed by a real directory.
 export interface Folder {

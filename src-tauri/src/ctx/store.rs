@@ -124,7 +124,7 @@ impl CtxStore {
             context_bytes,
             artifact,
         } = meta;
-        let now = crate::loop_prompts::epoch_ms_now();
+        let now = crate::shared_fs::epoch_ms_now();
         let tx = self
             .conn
             .transaction()

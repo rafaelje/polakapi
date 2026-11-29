@@ -10,7 +10,7 @@ const OPENERS_DIR = resolve(ROOT, "src/modules/agents-flow");
 const MAIN_CAPABILITY = resolve(ROOT, "src-tauri/capabilities/default.json");
 
 // Tauri checks every window method against the calling window's capability.
-// The /loop, /sessions, /adversarial and /context buttons run in the main
+// The /sessions and /context buttons run in the main
 // window and bring an already-open popup back with these calls, so a method
 // the main capability does not grant fails silently into the catch block and
 // the popup never comes to the front.
@@ -33,7 +33,7 @@ function methodsCalledOnExistingWindows(): Map<string, string[]> {
 
 describe("window capabilities", () => {
   it("finds the popup openers it is meant to guard", () => {
-    expect(methodsCalledOnExistingWindows().size).toBeGreaterThanOrEqual(4);
+    expect(methodsCalledOnExistingWindows().size).toBeGreaterThanOrEqual(3);
   });
 
   it("lets the main window bring an already-open popup to the front", () => {

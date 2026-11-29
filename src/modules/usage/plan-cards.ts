@@ -1,3 +1,4 @@
+import { setCliLabel } from "../../shared/cli-logos";
 import { formatTokens } from "./aggregate";
 import {
   CLAUDE_PLANS,
@@ -9,6 +10,7 @@ import {
   type CodexRateLimits,
   type CodexRateWindow,
   type CursorSummary,
+  type GeminiSummary,
   type UsageReport,
 } from "./types";
 
@@ -30,7 +32,7 @@ export function claudeAuthoritativeCard(data: ClaudeAuthoritative, now: number):
   head.className = "usage-plan-head";
   const label = document.createElement("div");
   label.className = "usage-plan-label";
-  label.textContent = "Claude Code — authoritative";
+  setCliLabel(label, "claude", "Claude Code — authoritative");
   const badge = document.createElement("span");
   badge.className = "usage-plan-badge";
   badge.textContent = "/usage";
@@ -116,7 +118,7 @@ export function claudePlanCard(tier: ClaudePlanTier, report: UsageReport): HTMLE
   head.className = "usage-plan-head";
   const label = document.createElement("div");
   label.className = "usage-plan-label";
-  label.textContent = "Claude Code — 5h block";
+  setCliLabel(label, "claude", "Claude Code — 5h block");
   head.append(label, planSelector(tier));
   card.append(head);
 
@@ -151,7 +153,7 @@ export function codexPlanCard(report: UsageReport): HTMLElement {
   const label = document.createElement("div");
   label.className = "usage-plan-label";
   const isLive = report.codexLimits?.source === "live";
-  label.textContent = isLive ? "Codex CLI — authoritative" : "Codex CLI — snapshot";
+  setCliLabel(label, "codex", isLive ? "Codex CLI — authoritative" : "Codex CLI — snapshot");
   const badge = document.createElement("span");
   badge.className = "usage-plan-badge";
   badge.textContent = codexPlanLabel(report.codexLimits);
@@ -197,7 +199,7 @@ export function cursorPlanCard(report: UsageReport): HTMLElement {
   head.className = "usage-plan-head";
   const label = document.createElement("div");
   label.className = "usage-plan-label";
-  label.textContent = "Cursor — plan usage";
+  setCliLabel(label, "cursor", "Cursor — plan usage");
   const badge = document.createElement("span");
   badge.className = "usage-plan-badge";
   badge.textContent = cursorPlanLabel(report.cursorSummary);
@@ -226,6 +228,61 @@ export function cursorPlanCard(report: UsageReport): HTMLElement {
   card.append(note);
 
   return card;
+}
+
+export function geminiPlanCard(report: UsageReport): HTMLElement {
+  const card = document.createElement("div");
+  card.className = "usage-plan-card usage-plan-gemini";
+
+  const summary = report.geminiSummary;
+  const head = document.createElement("div");
+  head.className = "usage-plan-head";
+  const label = document.createElement("div");
+  label.className = "usage-plan-label";
+  setCliLabel(label, "gemini", "Gemini CLI — plan quota");
+  const badge = document.createElement("span");
+  badge.className = "usage-plan-badge";
+  badge.textContent = geminiTierLabel(summary);
+  head.append(label, badge);
+  card.append(head);
+
+  if (!summary || !summary.available) {
+    const empty = document.createElement("div");
+    empty.className = "usage-plan-empty";
+    empty.textContent =
+      summary?.message ?? "No Gemini login found — run `gemini` and sign in with Google.";
+    card.append(empty);
+    return card;
+  }
+
+  summary.models.forEach((model, index) => {
+    card.append(
+      authoritativeWindowRow(
+        model.modelId,
+        { usedPercent: model.usedPercent, resetsAt: model.resetsAt },
+        report.nowSeconds,
+        geminiCountdownRole(index),
+        "usage-bar-gemini",
+      ),
+    );
+  });
+
+  const note = document.createElement("div");
+  note.className = "usage-plan-note";
+  note.textContent = "Live from the Gemini Code Assist quota API.";
+  card.append(note);
+
+  return card;
+}
+
+/** Role prefix for the per-model countdowns; the panel ticks `${role}-countdown`. */
+export function geminiCountdownRole(index: number): string {
+  return `gemini-model-${index}`;
+}
+
+function geminiTierLabel(summary: GeminiSummary | null): string {
+  if (!summary?.tier) return summary?.available === false ? "unavailable" : "unknown";
+  return summary.tier.replace(/^Gemini Code Assist\s*/i, "") || summary.tier;
 }
 
 function cursorPlanLabel(summary: CursorSummary | null): string {

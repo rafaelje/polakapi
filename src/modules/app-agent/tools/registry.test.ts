@@ -13,11 +13,6 @@ vi.mock("../../settings/context-mode-preferences", () => ({
   loadContextMode: vi.fn(),
   saveContextMode: vi.fn(),
 }));
-vi.mock("../adversarial-runner", () => ({
-  AdversarialRunner: class {},
-  AdversarialRunnerError: class extends Error {},
-  isLoopCli: () => true,
-}));
 
 import { allTools, createToolRegistry, READONLY_TOOLS } from "./registry";
 import type { ToolContext } from "./types";
@@ -25,7 +20,6 @@ import type { ToolContext } from "./types";
 const ctx = {
   getController: () => null,
   router: {} as ToolContext["router"],
-  adversarial: {} as ToolContext["adversarial"],
 } satisfies ToolContext;
 
 describe("tool registry", () => {

@@ -27,7 +27,6 @@ import {
   mountCommandPalette,
   type CommandPaletteHandle,
 } from "../modules/workspaces/command-palette/command-palette";
-import { AdversarialRunner } from "../modules/app-agent/adversarial-runner";
 import { mountControlBridge, type ControlBridgeHandle } from "../modules/app-agent/control-bridge";
 import { createToolRegistry } from "../modules/app-agent/tools/registry";
 import {
@@ -43,15 +42,10 @@ import {
   mountUpdateIndicatorWithDefaults,
   type UpdateIndicatorHandle,
 } from "../modules/updates/update-check";
-import { mountLoopButton, type LoopButtonHandle } from "../modules/agents-flow/loop-window";
 import {
   mountSessionsButton,
   type SessionsButtonHandle,
 } from "../modules/agents-flow/sessions-window";
-import {
-  mountAdversarialButton,
-  type AdversarialButtonHandle,
-} from "../modules/agents-flow/adversarial-window";
 import {
   mountCodeReviewButton,
   type CodeReviewButtonHandle,
@@ -81,6 +75,7 @@ import { flushSaveWorkspaces } from "../shared/persistence/workspaces-store";
 import { findProject } from "../modules/workspaces/state/workspaces-reducer";
 import { bootstrapWorkspaces, type WorkspacesBootstrapHandle } from "./workspaces-bootstrap";
 import { wireWindowLifecycle } from "./lifecycle";
+import { memoryTabOptions } from "./memory-tab";
 import { wireQuitConfirm } from "./quit-confirm";
 import { TerminalRouter } from "./terminal-router";
 import { splitFocusedTerminal } from "../modules/terminal/terminal-splits";
@@ -103,9 +98,7 @@ export class AppController {
   private controlBridge: ControlBridgeHandle | null = null;
   private usageToolbar: UsageToolbarHandle | null = null;
   private updateIndicator: UpdateIndicatorHandle | null = null;
-  private loopButton: LoopButtonHandle | null = null;
   private sessionsButton: SessionsButtonHandle | null = null;
-  private adversarialButton: AdversarialButtonHandle | null = null;
   private agentsButton: AgentsButtonHandle | null = null;
   private agentsController: AgentsController | null = null;
   private skillsButton: SkillsButtonHandle | null = null;
@@ -169,6 +162,11 @@ export class AppController {
       onTabChange: (tab) => queueSave({ activeBottomTab: tab }),
       initialAgentCli: layout.agentCli,
       onAgentCliChange: (cli) => queueSave({ agentCli: cli }),
+      memory: memoryTabOptions({
+        router: this.router,
+        getController: () => this.workspaces?.controller ?? null,
+        getLimits: () => ({ limitMb: this.memoryLimitMb, idleMinutes: this.idleSuspendMinutes }),
+      }),
     });
     const usageHost = document.getElementById("usage-indicators");
     if (usageHost) {
@@ -178,11 +176,9 @@ export class AppController {
     if (updateHost) {
       this.updateIndicator = mountUpdateIndicatorWithDefaults(updateHost);
     }
-    this.loopButton = mountLoopButton();
     await this.wireSessionResume();
     this.sessionsButton = mountSessionsButton();
-    this.adversarialButton = mountAdversarialButton();
-    // Eager boot — same pattern as workspaces/loop profiles — so the first
+    // Eager boot — same pattern as workspaces — so the first
     // /agents open never flashes an empty list while agents.json loads.
     this.agentsController = await createAgentsController();
     this.agentsButton = mountAgentsButton({
@@ -245,7 +241,6 @@ export class AppController {
       createToolRegistry({
         getController: () => this.workspaces?.controller ?? null,
         router: this.router,
-        adversarial: new AdversarialRunner(),
       }),
       {
         "permission.respond": (params) => {
@@ -314,14 +309,8 @@ export class AppController {
       });
     }
 
-    this.loopButton?.dispose();
-    this.loopButton = null;
-
     this.sessionsButton?.dispose();
     this.sessionsButton = null;
-
-    this.adversarialButton?.dispose();
-    this.adversarialButton = null;
 
     this.agentsButton?.dispose();
     this.agentsButton = null;
