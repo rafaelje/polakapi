@@ -43,6 +43,7 @@ enum Batch {
 
 struct Shared {
     root: PathBuf,
+    scope: Scope,
     sender: Sender<Batch>,
 }
 
@@ -60,8 +61,9 @@ pub(crate) struct PlatformBackend {
 }
 
 impl Backend for PlatformBackend {
-    fn open(root: &Path, _scope: &Scope) -> io::Result<Self> {
+    fn open(root: &Path, scope: &Scope) -> io::Result<Self> {
         let root = root.canonicalize()?;
+        let scope = scope.clone();
         let (sender, receiver) = channel();
         let (ready_sender, ready_receiver) = channel();
         let stop = Arc::new(AtomicBool::new(false));
@@ -69,7 +71,14 @@ impl Backend for PlatformBackend {
             .name("polakapi-fsevents".into())
             .spawn({
                 let stop = stop.clone();
-                move || run_stream(Shared { root, sender }, &stop, &ready_sender)
+                move || {
+                    let shared = Shared {
+                        root,
+                        scope,
+                        sender,
+                    };
+                    run_stream(shared, &stop, &ready_sender)
+                }
             })?;
         match ready_receiver.recv() {
             Ok(Ok(run_loop)) => Ok(Self {
@@ -222,27 +231,67 @@ extern "C" fn on_events(
             std::slice::from_raw_parts(flags, count),
         )
     };
-    let dropped = kFSEventStreamEventFlagMustScanSubDirs
+    let rescan = kFSEventStreamEventFlagMustScanSubDirs
         | kFSEventStreamEventFlagUserDropped
         | kFSEventStreamEventFlagKernelDropped;
-    if flags.iter().any(|flag| flag & dropped != 0) {
+    let mut relative = Vec::new();
+    for (&path, &flag) in paths.iter().zip(flags) {
+        let below_root = (!path.is_null())
+            .then(|| {
+                // SAFETY: non-null entries are NUL-terminated paths owned by FSEvents.
+                let bytes = unsafe { CStr::from_ptr(path) }.to_bytes().to_vec();
+                PathBuf::from(OsString::from_vec(bytes))
+            })
+            .and_then(|absolute| {
+                absolute
+                    .strip_prefix(&shared.root)
+                    .ok()
+                    .map(Path::to_path_buf)
+            });
+        if flag & rescan == 0 {
+            relative.extend(below_root);
+            continue;
+        }
+        if !rescan_matters(&shared.scope, below_root.as_deref()) {
+            continue;
+        }
+        #[cfg(test)]
+        eprintln!("fsevents: must scan {below_root:?} again (flags {flag:#x})");
         let _ = shared.sender.send(Batch::Overflow);
         return;
     }
-    let relative = paths
-        .iter()
-        .filter(|path| !path.is_null())
-        .filter_map(|&path| {
-            // SAFETY: non-null entries are NUL-terminated paths owned by FSEvents.
-            let bytes = unsafe { CStr::from_ptr(path) }.to_bytes().to_vec();
-            let absolute = PathBuf::from(OsString::from_vec(bytes));
-            absolute
-                .strip_prefix(&shared.root)
-                .ok()
-                .map(Path::to_path_buf)
-        })
-        .collect::<Vec<_>>();
     if !relative.is_empty() {
         let _ = shared.sender.send(Batch::Paths(relative));
+    }
+}
+
+/// FSEvents merges a burst of events into one asking to scan a directory
+/// again, with everything below it. Which files changed is then unknown, so
+/// it counts as a change, unless nothing relevant can live in that directory:
+/// a build filling `target` must not look like the project changing.
+fn rescan_matters(scope: &Scope, dir: Option<&Path>) -> bool {
+    dir.is_none_or(|dir| scope.should_watch_dir(dir))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rescan_only_matters_where_something_relevant_can_live() {
+        let scope = Scope::Project;
+        for dir in ["", "src", ".git", ".git/refs/heads"] {
+            assert!(rescan_matters(&scope, Some(Path::new(dir))), "{dir}");
+        }
+        for dir in [
+            "target",
+            "target/debug",
+            "src/node_modules",
+            ".git/objects/ab",
+        ] {
+            assert!(!rescan_matters(&scope, Some(Path::new(dir))), "{dir}");
+        }
+        // Outside the watched root nothing is known about it.
+        assert!(rescan_matters(&scope, None));
     }
 }

@@ -115,9 +115,18 @@ fn run<B: Backend>(mut watches: Vec<(B, Scope)>, stop: &AtomicBool, on_change: i
             let wait = if index == 0 { timeout } else { Duration::ZERO };
             match backend.wait(wait) {
                 Ok(Activity::Quiet) => {}
-                Ok(Activity::Overflow) => changed = true,
+                Ok(Activity::Overflow) => {
+                    #[cfg(test)]
+                    eprintln!("project watcher: events were lost, reporting a change");
+                    changed = true;
+                }
                 Ok(Activity::Paths(paths)) => {
-                    changed |= paths.iter().any(|path| scope.is_relevant(path));
+                    let relevant = paths.iter().find(|path| scope.is_relevant(path));
+                    #[cfg(test)]
+                    if let Some(path) = relevant {
+                        eprintln!("project watcher: change in {}", path.display());
+                    }
+                    changed |= relevant.is_some();
                 }
                 Err(error) => {
                     eprintln!("polakapi: project watcher stopped: {error}");
