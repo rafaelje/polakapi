@@ -29,7 +29,7 @@ impl Scope {
         }
     }
 
-    #[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(crate) fn should_watch_dir(&self, relative: &Path) -> bool {
         let parts = normal_parts(relative);
         match self {

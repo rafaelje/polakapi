@@ -9,6 +9,9 @@ use tempfile::TempDir;
 use super::ProjectWatcher;
 
 const SETTLE: Duration = Duration::from_millis(1500);
+const READY: Duration = Duration::from_secs(10);
+/// Longer than the watcher's own debounce, so silence means it has caught up.
+const CALM: Duration = Duration::from_millis(700);
 
 fn watch(root: &Path) -> (ProjectWatcher, Receiver<()>) {
     let (sender, receiver) = channel();
@@ -16,7 +19,20 @@ fn watch(root: &Path) -> (ProjectWatcher, Receiver<()>) {
         let _ = sender.send(());
     })
     .expect("start watcher");
+    catch_up(root, &receiver);
     (watcher, receiver)
+}
+
+/// A new FSEvents stream can still be handed changes made just before it
+/// started, here the files the test set up, and they would count as changes
+/// the test made. Events arrive in order, so once a marker written after the
+/// start has been reported, everything older has been too.
+fn catch_up(root: &Path, receiver: &Receiver<()>) {
+    fs::write(root.join("watcher-ready"), "").unwrap();
+    receiver
+        .recv_timeout(READY)
+        .expect("the watcher never reported the readiness marker");
+    while receiver.recv_timeout(CALM).is_ok() {}
 }
 
 fn signals_within(receiver: &Receiver<()>, window: Duration) -> usize {
