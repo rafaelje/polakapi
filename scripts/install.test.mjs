@@ -276,7 +276,7 @@ async function macFixture() {
     codesign:
       'case "$4" in */.polakapi-stage.*/*) [ "${STAGE_SIGNATURE_FAILURE:-0}" = 0 ] || exit 1;; esac; exit "${SIGNATURE_FAILURE:-0}"',
     ditto:
-      'if [ "${NATIVE_METADATA:-0}" = 1 ]; then chmod 640 "$1/Contents/Info.plist"; /usr/bin/xattr -w com.polakapi.fixture "keep metadata" "$1/Contents/Info.plist"; exec /usr/bin/ditto "$@"; fi; cp -R "$1" "$2"',
+      'if [ "${NATIVE_METADATA:-0}" = 1 ]; then chmod 640 "$1/Contents/Info.plist"; /usr/bin/xattr -w com.polakapi.fixture "keep metadata" "$1/Contents/Info.plist"; exec /usr/bin/ditto "$@"; fi; if [ -n "${LATE_TARGET:-}" ]; then mkdir -p "$LATE_TARGET/Contents"; printf "com.example.foreign\\n" > "$LATE_TARGET/Contents/Info.plist"; printf "keep foreign" > "$LATE_TARGET/foreign"; fi; cp -R "$1" "$2"',
     PlistBuddy: 'cat "$3"',
     lsregister:
       '[ -d "$2" ] || exit 4; [ "$1" != -f ] || [ ! -e "$2/previous" ] || exit 5; printf "%s|%s\\n" "$1" "$2" >> "$REGISTRATION_LOG"; exit "${REGISTER_FAILURE:-0}"',
@@ -485,6 +485,39 @@ testOnPosix(
     } finally {
       await chmod(f.system, 0o755);
     }
+  },
+);
+
+for (const existing of [false, true]) {
+  testOnPosix(`macOS preserves a late foreign bundle (existing: ${existing})`, async () => {
+    const f = await macFixture();
+    if (existing) await f.app(f.user);
+    const target = path.join(f.user, "polakapi.app");
+    const result = await f.install(["--install-dir", f.user], { LATE_TARGET: target });
+    assert.notEqual(result.code, 0);
+    assert.match(result.stderr, /bundle identity/);
+    assert.equal(
+      await readFile(path.join(target, "Contents/Info.plist"), "utf8"),
+      "com.example.foreign\n",
+    );
+    assert.equal(await readFile(path.join(target, "foreign"), "utf8"), "keep foreign");
+    assert.deepEqual(await readdir(f.user), ["polakapi.app"]);
+    assert.equal(await lstat(f.log).catch(() => null), null);
+  });
+}
+
+testOnPosix(
+  "macOS preserves explicit-destination stdout on success and validation failure",
+  async () => {
+    const f = await macFixture();
+    records.set("polakapi-1.2.3-macos-universal.dmg", "corrupt download");
+    const failed = await f.install(["--install-dir", f.user]);
+    assert.notEqual(failed.code, 0);
+    assert.equal(failed.stdout, "");
+    records.set("polakapi-1.2.3-macos-universal.dmg", "fixture dmg");
+    const installed = await f.install(["--install-dir", f.user]);
+    assert.equal(installed.code, 0, installed.stderr);
+    assert.equal(installed.stdout, `Installed polakapi 1.2.3 in ${f.user}\n`);
   },
 );
 

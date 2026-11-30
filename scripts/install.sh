@@ -119,7 +119,6 @@ if [ "$PLATFORM" = macos ]; then
   if [ -e "$INSTALL_DIR" ] && { [ ! -d "$INSTALL_DIR" ] || [ ! -w "$INSTALL_DIR" ]; }; then
     fail "install directory is not writable: $INSTALL_DIR. Obtain access to this location or explicitly choose --install-dir; no fallback installation was created."
   fi
-  printf 'Installing polakapi in %s\n' "$target"
 fi
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/polakapi-install.XXXXXX") || fail "could not create temporary directory"
@@ -277,7 +276,11 @@ elif [ "$PLATFORM" = macos ]; then
   macos_bundle_matches "$stage" || fail "staged application has an unexpected bundle identity"
   codesign --verify --deep --strict "$stage" >/dev/null || fail "staged application signature verification failed"
   had_previous=no
-  if [ -e "$replacement_target" ] || [ -L "$replacement_target" ]; then mv "$replacement_target" "$backup_path"; had_previous=yes; fi
+  if [ -e "$replacement_target" ] || [ -L "$replacement_target" ]; then
+    mv "$replacement_target" "$backup_path"
+    had_previous=yes
+    [ ! -L "$backup_path" ] && macos_bundle_matches "$backup_path" || fail "existing application changed to an unexpected bundle identity: $replacement_target"
+  fi
   if ! mv "$stage" "$replacement_target"; then
     if [ "$had_previous" = yes ]; then mv "$backup_path" "$replacement_target"; backup_path=; fi
     fail "could not activate staged application"
