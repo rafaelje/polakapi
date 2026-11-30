@@ -42,7 +42,7 @@ less install.sh
 sh install.sh
 ```
 
-Installers verify package checksums, install for the current user, and leave settings and workspaces intact. A checksum detects mismatched release bytes; it does not replace trust in the release publisher or Apple's notarization. macOS builds are ad-hoc signed, so macOS may require approval in Privacy & Security. Do not disable OS security protections. If Windows policy blocks the script, use the release's `.exe` installer instead.
+Installers verify package checksums and leave settings and workspaces intact. macOS upgrades the existing app in `/Applications` or `~/Applications`; fresh installations use `/Applications`, with no automatic elevation or fallback copy. Linux and Windows install for the current user. A checksum detects mismatched release bytes; it does not replace trust in the release publisher or Apple's notarization. macOS builds are ad-hoc signed, so macOS may require approval in Privacy & Security. Do not disable OS security protections. If Windows policy blocks the script, use the release's `.exe` installer instead.
 
 Rerun the installer to update, or select a release with `--version X.Y.Z` (`-Version X.Y.Z` in PowerShell). Close polakapi first. See [macOS/Linux installation](docs/install-posix.md) and [Windows installation](docs/install-windows.md) for destinations, uninstall instructions, platform limits, and Git Bash usage. AI coding CLIs are installed separately.
 

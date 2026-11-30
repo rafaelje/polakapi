@@ -14,11 +14,14 @@ usage() {
   cat <<'USAGE'
 Usage: install.sh [--source URL] [--version VERSION] [--install-dir DIR] [--help]
 
-Install polakapi for the current user from the latest stable release, or from a
+Install polakapi from the latest stable release, or from a
 versioned release directory. A source directory must contain manifest.tsv,
 release-version.txt, and the package assets.
 Git Bash uses RemoteSigned only for the PowerShell installer process; it does not
 change saved execution policies or override Group Policy.
+macOS upgrades the existing app in /Applications or ~/Applications. A fresh
+installation uses /Applications; use --install-dir to choose another location.
+Multiple existing locations require an explicit --install-dir. No sudo is used.
 
 Options:
   --source URL       Use a complete HTTPS release directory (loopback HTTP is allowed for tests)
@@ -78,7 +81,17 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
     PLATFORM=macos
     ARCH=$(uname -m)
     case "$ARCH" in arm64) ARCH=arm64;; x86_64) ARCH=x64;; *) fail "unsupported macOS architecture: $ARCH";; esac
-    DEFAULT_INSTALL_DIR=${HOME:?HOME must be set}/Applications
+    system_apps=/Applications
+    user_apps=${HOME:?HOME must be set}/Applications
+    DEFAULT_INSTALL_DIR=$system_apps
+    if [ -z "$INSTALL_DIR" ]; then
+      for directory in "$system_apps" "$user_apps"; do
+        if [ -e "$directory/polakapi.app" ] || [ -L "$directory/polakapi.app" ]; then
+          [ -z "$INSTALL_DIR" ] || fail "multiple installations found; choose one with --install-dir. No apps were changed."
+          INSTALL_DIR=$directory
+        fi
+      done
+    fi
     ;;
   MINGW*|MSYS*|CYGWIN*)
     powershell=$(command -v powershell.exe 2>/dev/null || true)
@@ -92,6 +105,21 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
 esac
 
 [ "$PLATFORM" = windows ] || { [ -n "$INSTALL_DIR" ] || INSTALL_DIR=$DEFAULT_INSTALL_DIR; case "$INSTALL_DIR" in /*) ;; *) fail "install directory must be an absolute path";; esac; }
+
+macos_bundle_matches() {
+  [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null)" = com.rafaelje.polakapi ]
+}
+
+if [ "$PLATFORM" = macos ]; then
+  target="$INSTALL_DIR/polakapi.app"
+  [ ! -L "$target" ] || fail "refusing to replace a symlink at $target"
+  if [ -e "$target" ]; then
+    [ -d "$target" ] && macos_bundle_matches "$target" || fail "existing application has an unexpected bundle identity: $target"
+  fi
+  if [ -e "$INSTALL_DIR" ] && { [ ! -d "$INSTALL_DIR" ] || [ ! -w "$INSTALL_DIR" ]; }; then
+    fail "install directory is not writable: $INSTALL_DIR. Obtain access to this location or explicitly choose --install-dir; no fallback installation was created."
+  fi
+fi
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/polakapi-install.XXXXXX") || fail "could not create temporary directory"
 mount_dir=
@@ -233,8 +261,9 @@ elif [ "$PLATFORM" = macos ]; then
   hdiutil attach "$work/$selected_file" -readonly -nobrowse -mountpoint "$mount_dir" >/dev/null || fail "could not mount application disk image"
   app=$(find "$mount_dir" -name polakapi.app -type d -print | head -n 1)
   [ -n "$app" ] || fail "disk image does not contain polakapi.app"
+  macos_bundle_matches "$app" || fail "disk image application has an unexpected bundle identity"
   codesign --verify --deep --strict "$app" >/dev/null || fail "application signature verification failed"
-  mkdir -p "$INSTALL_DIR"
+  mkdir -p "$INSTALL_DIR" || fail "could not create install directory: $INSTALL_DIR; choose a writable --install-dir"
   [ ! -L "$INSTALL_DIR/polakapi.app" ] || fail "refusing to replace a symlink at $INSTALL_DIR/polakapi.app"
   if [ -e "$INSTALL_DIR/polakapi.app" ] && [ ! -d "$INSTALL_DIR/polakapi.app" ]; then
     fail "existing macOS application is not an app directory"
@@ -244,11 +273,24 @@ elif [ "$PLATFORM" = macos ]; then
   backup_path="$stage_dir/previous.app"
   replacement_target="$INSTALL_DIR/polakapi.app"
   ditto "$app" "$stage" || fail "could not stage application"
+  macos_bundle_matches "$stage" || fail "staged application has an unexpected bundle identity"
+  codesign --verify --deep --strict "$stage" >/dev/null || fail "staged application signature verification failed"
   had_previous=no
-  if [ -e "$replacement_target" ] || [ -L "$replacement_target" ]; then mv "$replacement_target" "$backup_path"; had_previous=yes; fi
+  if [ -e "$replacement_target" ] || [ -L "$replacement_target" ]; then
+    mv "$replacement_target" "$backup_path"
+    had_previous=yes
+    [ ! -L "$backup_path" ] && macos_bundle_matches "$backup_path" || fail "existing application changed to an unexpected bundle identity: $replacement_target"
+  fi
   if ! mv "$stage" "$replacement_target"; then
     if [ "$had_previous" = yes ]; then mv "$backup_path" "$replacement_target"; backup_path=; fi
     fail "could not activate staged application"
+  fi
+  lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+  if [ -x "$lsregister" ]; then
+    "$lsregister" -u "$app" >/dev/null 2>&1 || printf 'Warning: disk image registration could not be removed; Spotlight may show an obsolete entry.\n' >&2
+    "$lsregister" -f "$replacement_target" >/dev/null 2>&1 || printf 'Warning: application registration failed; Spotlight may not reflect the installed app yet.\n' >&2
+  else
+    printf 'Warning: application registration tool unavailable; Spotlight may not reflect the installed app yet.\n' >&2
   fi
   [ "$had_previous" = no ] || rm -rf "$backup_path"
   backup_path=
