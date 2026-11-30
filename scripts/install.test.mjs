@@ -6,6 +6,7 @@ import {
   mkdir,
   readdir,
   readFile,
+  readlink,
   symlink,
   writeFile,
   chmod,
@@ -260,41 +261,232 @@ testOnPosix("refuses to replace a running installation", async () => {
   assert.equal(await readFile(path.join(target, "polakapi.AppImage"), "utf8"), "keep me\n");
 });
 
-testOnPosix("macOS running-process guard matches only the selected install path", async () => {
-  const target = path.join(scratch, "Applications");
+async function macFixture() {
   const bin = path.join(scratch, "mac-bin");
-  await mkdir(bin, { recursive: true });
+  const system = path.join(scratch, "System Applications");
+  const user = path.join(scratch, "home", "Applications");
+  const log = path.join(scratch, "registration.log");
+  await mkdir(bin);
+  await mkdir(system);
+  const stubs = {
+    uname: 'case "$1" in -s) echo Darwin;; -m) echo arm64;; esac',
+    pgrep: 'printf "%s\\n" "$@" > "$PROBE_DIR/pgrep-args"; exit "${RUNNING:-1}"',
+    hdiutil:
+      'if [ "$1" = attach ]; then while [ "$#" -gt 0 ]; do if [ "$1" = -mountpoint ]; then shift; mkdir -p "$1/polakapi.app/Contents"; printf "%s\\n" "${SOURCE_ID:-com.rafaelje.polakapi}" > "$1/polakapi.app/Contents/Info.plist"; break; fi; shift; done; elif [ -f "$REGISTRATION_LOG" ]; then printf "detach|%s\\n" "$2" >> "$REGISTRATION_LOG"; fi',
+    codesign:
+      'case "$4" in */.polakapi-stage.*/*) [ "${STAGE_SIGNATURE_FAILURE:-0}" = 0 ] || exit 1;; esac; exit "${SIGNATURE_FAILURE:-0}"',
+    ditto:
+      'if [ "${NATIVE_METADATA:-0}" = 1 ]; then chmod 640 "$1/Contents/Info.plist"; /usr/bin/xattr -w com.polakapi.fixture "keep metadata" "$1/Contents/Info.plist"; exec /usr/bin/ditto "$@"; fi; cp -R "$1" "$2"',
+    PlistBuddy: 'cat "$3"',
+    lsregister:
+      '[ -d "$2" ] || exit 4; [ "$1" != -f ] || [ ! -e "$2/previous" ] || exit 5; printf "%s|%s\\n" "$1" "$2" >> "$REGISTRATION_LOG"; exit "${REGISTER_FAILURE:-0}"',
+    mv: 'case "$1" in */.polakapi-stage.*/polakapi.app) [ "${ACTIVATE_FAILURE:-0}" = 0 ] || exit 1;; esac; exec /bin/mv "$@"',
+  };
+  for (const [name, body] of Object.entries(stubs)) {
+    await writeFile(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  }
+  const script = path.join(scratch, "install.sh");
   await writeFile(
-    path.join(bin, "uname"),
-    '#!/bin/sh\ncase "$1" in -s) echo Darwin;; -m) echo arm64;; esac\n',
-  );
-  await writeFile(
-    path.join(bin, "pgrep"),
-    `#!/bin/sh\nprintf '%s\\n' "$@" > '${path.join(scratch, "pgrep-args.txt")}'\n[ "$2" = '/polakapi\\.app/' ] && exit 0\nexit 1\n`,
-  );
-  await writeFile(
-    path.join(bin, "hdiutil"),
-    `#!/bin/sh\nif [ "$1" = attach ]; then while [ "$#" -gt 0 ]; do if [ "$1" = -mountpoint ]; then shift; mkdir -p "$1/polakapi.app"; break; fi; shift; done; fi\nexit 0\n`,
-  );
-  await writeFile(path.join(bin, "codesign"), "#!/bin/sh\nexit 0\n");
-  await writeFile(path.join(bin, "ditto"), '#!/bin/sh\ncp -R "$1" "$2"\n');
-  await Promise.all(
-    ["uname", "pgrep", "hdiutil", "codesign", "ditto"].map((name) =>
-      chmod(path.join(bin, name), 0o755),
-    ),
+    script,
+    (await readFile(installer, "utf8"))
+      .replace("system_apps=/Applications", `system_apps='${system}'`)
+      .replaceAll("/usr/libexec/PlistBuddy", path.join(bin, "PlistBuddy"))
+      .replaceAll(
+        "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister",
+        path.join(bin, "lsregister"),
+      ),
   );
   await startSource();
-  const result = await run(["--source", source, "--version", "1.2.3", "--install-dir", target], {
-    PATH: `${bin}:${path.join(scratch, "test-bin")}:${process.env.PATH}`,
+  const install = (args = [], env = {}) =>
+    run(
+      ["--source", source, ...args],
+      {
+        PATH: `${bin}:${process.env.PATH}`,
+        PROBE_DIR: scratch,
+        REGISTRATION_LOG: log,
+        ...env,
+      },
+      script,
+    );
+  const app = async (dir, id = "com.rafaelje.polakapi") => {
+    const bundle = path.join(dir, "polakapi.app");
+    await mkdir(path.join(bundle, "Contents"), { recursive: true });
+    await writeFile(path.join(bundle, "Contents/Info.plist"), id + "\n");
+    await writeFile(path.join(bundle, "previous"), "old version");
+    return bundle;
+  };
+  return { system, user, log, install, app };
+}
+
+testOnPosix(
+  "macOS installs in system Applications and registers only the source and final app",
+  async () => {
+    const f = await macFixture();
+    const result = await f.install();
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /System Applications/);
+    assert.ok((await lstat(path.join(f.system, "polakapi.app"))).isDirectory());
+    assert.equal(await lstat(f.user).catch(() => null), null);
+    const calls = (await readFile(f.log, "utf8")).trim().split("\n");
+    assert.equal(result.stderr, "");
+    assert.equal(calls.length, 3);
+    assert.match(calls[0], /^-u\|.*polakapi-install\..*\/mount\/polakapi\.app$/);
+    assert.equal(calls[1], `-f|${f.system}/polakapi.app`);
+    assert.equal(calls[2], `detach|${path.dirname(calls[0].slice(3))}`);
+  },
+);
+
+for (const location of ["system", "user"]) {
+  testOnPosix(`macOS upgrades the existing ${location} installation in place`, async () => {
+    const f = await macFixture();
+    const old = await f.app(f[location]);
+    const result = await f.install();
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(await lstat(path.join(old, "previous")).catch(() => null), null);
+    const other = location === "system" ? f.user : f.system;
+    assert.equal(await lstat(path.join(other, "polakapi.app")).catch(() => null), null);
+    assert.deepEqual(await readdir(f[location]), ["polakapi.app"]);
   });
-  assert.equal(result.code, 0, result.stderr);
-  const pgrepArgs = await readFile(path.join(scratch, "pgrep-args.txt"), "utf8");
-  assert.match(pgrepArgs, /Applications\/polakapi\\\.app\/Contents\/MacOS\/polakapi/);
-  const repeated = await run(["--source", source, "--version", "1.2.3", "--install-dir", target], {
-    PATH: `${bin}:${path.join(scratch, "test-bin")}:${process.env.PATH}`,
-  });
-  assert.equal(repeated.code, 0, repeated.stderr);
+}
+
+testOnPosix("macOS refuses ambiguous locations but honors an explicit destination", async () => {
+  const f = await macFixture();
+  const system = await f.app(f.system);
+  const user = await f.app(f.user);
+  const settings = path.join(f.user, "settings");
+  await writeFile(settings, "keep settings", { mode: 0o640 });
+  const refused = await f.install();
+  assert.notEqual(refused.code, 0);
+  assert.match(refused.stderr, /multiple installations.*--install-dir/);
+  assert.equal(await readFile(path.join(system, "previous"), "utf8"), "old version");
+  assert.equal(await readFile(path.join(user, "previous"), "utf8"), "old version");
+  const selected = await f.install(["--install-dir", f.user]);
+  assert.equal(selected.code, 0, selected.stderr);
+  assert.equal(await lstat(path.join(user, "previous")).catch(() => null), null);
+  assert.equal(await readFile(path.join(system, "previous"), "utf8"), "old version");
+  assert.equal(await readFile(settings, "utf8"), "keep settings");
+  assert.equal((await lstat(settings)).mode & 0o777, 0o640);
 });
+
+testOnPosix(
+  "macOS running-process guard preserves the selected app and custom reinstalls work",
+  async () => {
+    const f = await macFixture();
+    const target = path.join(scratch, "Custom Applications");
+    const old = await f.app(target);
+    const refused = await f.install(["--install-dir", target], { RUNNING: "0" });
+    assert.notEqual(refused.code, 0);
+    assert.match(refused.stderr, /is running/);
+    assert.equal(await readFile(path.join(old, "previous"), "utf8"), "old version");
+    for (let i = 0; i < 2; i++) {
+      const installed = await f.install(["--install-dir", target]);
+      assert.equal(installed.code, 0, installed.stderr);
+    }
+    assert.equal(
+      (await readFile(path.join(scratch, "pgrep-args"), "utf8")).trim(),
+      `-f\n${target}/polakapi\\.app/Contents/MacOS/polakapi`,
+    );
+  },
+);
+
+testOnPosix(
+  "macOS refuses unrelated bundles and symlinks without removing their bytes",
+  async () => {
+    const f = await macFixture();
+    const collision = path.join(scratch, "collision");
+    await mkdir(collision);
+    const file = path.join(collision, "polakapi.app");
+    await writeFile(file, "not a bundle");
+    assert.notEqual((await f.install(["--install-dir", collision])).code, 0);
+    assert.equal(await readFile(file, "utf8"), "not a bundle");
+    assert.equal(await lstat(f.log).catch(() => null), null);
+    const old = await f.app(f.user, "com.example.unrelated");
+    const refused = await f.install(["--install-dir", f.user]);
+    assert.notEqual(refused.code, 0);
+    assert.match(refused.stderr, /bundle identity/);
+    assert.equal(await readFile(path.join(old, "previous"), "utf8"), "old version");
+    await symlink(old, path.join(f.system, "polakapi.app"));
+    const linked = await f.install(["--install-dir", f.system]);
+    assert.notEqual(linked.code, 0);
+    assert.match(linked.stderr, /symlink/);
+    assert.equal(await readFile(path.join(old, "previous"), "utf8"), "old version");
+  },
+);
+
+testOnPosix(
+  "macOS preserves the previous app when source validation or activation fails",
+  async () => {
+    const f = await macFixture();
+    const old = await f.app(f.user);
+    const previous = path.join(old, "previous");
+    await chmod(previous, 0o600);
+    await symlink("previous", path.join(old, "alias"));
+    if (process.platform === "darwin") {
+      await execFile("/usr/bin/xattr", ["-w", "com.polakapi.fixture", "old metadata", previous]);
+    }
+    for (const env of [
+      { SOURCE_ID: "com.example.unrelated" },
+      { SIGNATURE_FAILURE: "1" },
+      { STAGE_SIGNATURE_FAILURE: "1" },
+      { ACTIVATE_FAILURE: "1" },
+    ]) {
+      const result = await f.install(["--install-dir", f.user], env);
+      assert.notEqual(result.code, 0);
+      assert.equal(await readFile(path.join(old, "previous"), "utf8"), "old version");
+      assert.equal((await lstat(previous)).mode & 0o777, 0o600);
+      assert.equal(await readlink(path.join(old, "alias")), "previous");
+      if (process.platform === "darwin") {
+        const attr = await execFile("/usr/bin/xattr", ["-p", "com.polakapi.fixture", previous]);
+        assert.equal(attr.stdout.trim(), "old metadata");
+      }
+      assert.deepEqual(await readdir(f.user), ["polakapi.app"]);
+      assert.equal(await lstat(f.log).catch(() => null), null);
+    }
+  },
+);
+
+test(
+  "macOS native ditto preserves source metadata",
+  { skip: process.platform !== "darwin" },
+  async () => {
+    const f = await macFixture();
+    const result = await f.install([], { NATIVE_METADATA: "1" });
+    assert.equal(result.code, 0, result.stderr);
+    const plist = path.join(f.system, "polakapi.app/Contents/Info.plist");
+    assert.equal((await lstat(plist)).mode & 0o777, 0o640);
+    const attr = await execFile("/usr/bin/xattr", ["-p", "com.polakapi.fixture", plist]);
+    assert.equal(attr.stdout.trim(), "keep metadata");
+  },
+);
+
+testOnPosix(
+  "macOS reports registration failure without pretending installation failed",
+  async () => {
+    const f = await macFixture();
+    const result = await f.install([], { REGISTER_FAILURE: "1" });
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stderr, /registration.*Spotlight/);
+    assert.ok((await lstat(path.join(f.system, "polakapi.app"))).isDirectory());
+  },
+);
+
+testOnPosix(
+  "macOS reports an unwritable destination without creating a fallback copy",
+  async (t) => {
+    if (process.getuid?.() === 0) return t.skip("root bypasses directory write permissions");
+    const f = await macFixture();
+    await chmod(f.system, 0o555);
+    try {
+      const result = await f.install();
+      assert.notEqual(result.code, 0);
+      assert.match(result.stderr, /not writable.*--install-dir/);
+      assert.deepEqual(await readdir(f.system), []);
+      assert.equal(await lstat(f.user).catch(() => null), null);
+    } finally {
+      await chmod(f.system, 0o755);
+    }
+  },
+);
 
 testOnPosix("rejects source control characters before downloads or installation", async () => {
   const target = path.join(scratch, "must-not-exist");
