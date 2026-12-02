@@ -53,6 +53,7 @@ pub struct PtySession {
     /// `None` for plain shells, which is what lets `agent_panes` filter them out
     /// without the frontend having to say which pane is which.
     pub cli: Option<String>,
+    pub launch_args: Vec<String>,
     /// Working directory the process was actually spawned in, after falling
     /// back to the default when the request carried none.
     pub cwd: Option<String>,
@@ -232,6 +233,7 @@ pub fn spawn_session(
         master: Mutex::new(pair.master),
         child: Mutex::new(child),
         cli: ai_cli_basename(&shell),
+        launch_args: validated_args,
         cwd: effective_cwd,
         replay: Mutex::new(Default::default()),
     });

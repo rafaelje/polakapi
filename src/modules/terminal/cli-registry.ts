@@ -56,6 +56,12 @@ export function resolveProfile(cliId?: string): CliProfile {
 export function projectLaunchArgs(profile: CliProfile, override?: string[]): string[] | undefined {
   const args = override ?? profile.args;
   return profile.id === "codex"
-    ? ["-c", 'tui.terminal_title=["session-id"]', ...(args ?? [])]
+    ? [
+        "-c",
+        'tui.terminal_title=["session-id","model","reasoning"]',
+        "-c",
+        'tui.status_line=["model-with-reasoning","permissions","current-dir","context-remaining"]',
+        ...(args ?? []),
+      ]
     : args;
 }

@@ -1,5 +1,11 @@
+import { ConversationPermission } from "./conversation-permission";
+import { invoke } from "../../shared/tauri/invoke";
 import { ConversationTimeline } from "./conversation-timeline";
-import { ConversationSettingsBar } from "./conversation-settings";
+import {
+  codexTitleSettings,
+  ConversationSettingsBar,
+  type ConversationSettings,
+} from "./conversation-settings";
 import { activityElement } from "./conversation-activity";
 import { ConversationHistory, withLiveTurns } from "./conversation-history";
 import type { Terminal } from "@xterm/xterm";
@@ -42,6 +48,10 @@ export class PaneConversation {
   private readonly history: HTMLElement;
   private readonly greeting: HTMLElement;
   private readonly timeline: ConversationTimeline;
+  private readonly nativePreview = document.createElement("pre");
+  private readonly permission: ConversationPermission;
+  private defaults: ConversationSettings = {};
+  private defaultsRequested = false;
   private readonly settings = new ConversationSettingsBar();
   private readonly input: HTMLTextAreaElement;
   private readonly submit: HTMLButtonElement;
@@ -67,7 +77,9 @@ export class PaneConversation {
       host.ptyId,
       () => this.changed(),
       () => this.view.isConnected && !document.hidden,
-      host.agent === "codex" ? host.codexTitle : undefined,
+      host.agent === "codex" && host.codexTitle
+        ? () => codexTitleSettings(host.codexTitle!()).id
+        : undefined,
     );
     const name = host.agent === "claude" ? "Claude" : "Codex";
     this.view.className = "pane-conversation";
@@ -92,6 +104,18 @@ export class PaneConversation {
         <input type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/tiff,image/svg+xml" multiple hidden>
       </div></div>
       <dialog class="conversation-preview" aria-label="Image preview"><button type="button" aria-label="Close preview">×</button><img alt=""></dialog>`;
+    this.permission = new ConversationPermission(
+      () =>
+        this.visible && !this.disposed
+          ? readConversation(this.host.term, this.host.agent).permission
+          : undefined,
+      (data) => this.host.write(data),
+      () => this.flip(),
+    );
+    this.nativePreview.className = "conversation-native-preview";
+    this.nativePreview.setAttribute("aria-label", "Live terminal screen");
+    this.nativePreview.hidden = true;
+    this.view.querySelector(".conversation-status")!.before(this.permission.el, this.nativePreview);
     this.history = this.view.querySelector(".conversation-scroll")!;
     this.greeting = this.view.querySelector("h2")!;
     const logo = cliLogo(host.agent, 24);
@@ -222,19 +246,52 @@ export class PaneConversation {
     const { input } = screen;
     if (input !== "unavailable") this.live = screen.turns;
     if (!this.visible) return;
-    const turns = withLiveTurns(this.saved.turns, this.live);
+    const turns = withLiveTurns(this.saved.turns, this.live, this.host.agent === "claude");
     this.ready = input === "ready";
-    this.status.textContent = this.ready
-      ? screen.working
-        ? "Working…"
-        : ""
-      : input === "terminal-draft"
-        ? "Finish the draft in Terminal to send a new message here."
-        : "Open Terminal to continue when the agent needs input.";
+    this.permission.update(screen.permission);
+    this.nativePreview.hidden = !screen.nativeScreen;
+    if (this.nativePreview.textContent !== (screen.nativeScreen ?? ""))
+      this.nativePreview.textContent = screen.nativeScreen ?? "";
+    this.input.disabled = !!screen.permission;
+    this.status.textContent = screen.permission
+      ? ""
+      : this.ready
+        ? screen.working
+          ? "Working…"
+          : ""
+        : input === "terminal-draft"
+          ? "Finish the draft in Terminal to send a new message here."
+          : "Open Terminal to continue when the agent needs input.";
     this.updateSend();
     const follow =
       this.history.scrollHeight - this.history.scrollTop - this.history.clientHeight < 64;
-    this.settings.update({ ...screen.banner, ...this.saved.settings, ...screen.footer });
+    if (!this.defaultsRequested) {
+      this.defaultsRequested = true;
+      void invoke<ConversationSettings>(
+        "agent_conversation_defaults",
+        { ptyId: this.host.ptyId },
+        { toastOnError: false },
+      )
+        .then((values) => {
+          this.defaults = values ?? {};
+          this.changed();
+        })
+        .catch(() => {
+          /* Live session settings remain available. */
+        });
+    }
+    const native =
+      this.host.agent === "codex"
+        ? codexTitleSettings(this.host.codexTitle?.() ?? null).settings
+        : {};
+    const active = { ...screen.banner, ...this.saved.settings, ...native, ...screen.footer };
+    if (
+      active.effort === "default" &&
+      this.defaults.model?.toLowerCase() === active.model?.toLowerCase() &&
+      this.defaults.effort
+    )
+      delete active.effort;
+    this.settings.update(active, this.defaults);
     const changed = this.timeline.update(turns, !!screen.working, this.saved.sessionKey);
     this.greeting.hidden = !!turns.length;
     if (follow && changed) this.history.scrollTop = this.history.scrollHeight;

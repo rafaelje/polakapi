@@ -2,13 +2,13 @@ use serde::Serialize;
 use serde_json::Value;
 
 #[derive(Default, Serialize)]
-pub(super) struct Settings {
+pub struct Settings {
     #[serde(skip_serializing_if = "Option::is_none")]
-    model: Option<String>,
+    pub(super) model: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    effort: Option<String>,
+    pub(super) effort: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    access: Option<String>,
+    pub(super) access: Option<String>,
 }
 
 impl Settings {

@@ -10,49 +10,76 @@ const icons = {
   activity: "M3 12h4l3-7 4 14 3-7h4",
 };
 
-function toolTarget(detail: string | undefined): string {
-  if (!detail) return "";
-  if (detail.startsWith("*** Begin Patch"))
-    return /^\*\*\* (?:Update|Add|Delete) File: (.+)$/m.exec(detail)?.[1] ?? "";
-  if (!detail.startsWith("{")) return "";
-  try {
-    const args = JSON.parse(detail) as Record<string, unknown>;
-    for (const key of ["command", "cmd", "file_path", "path", "pattern", "query", "url"]) {
-      if (typeof args[key] === "string") return args[key].split("\n")[0];
+function describeTool(turn: ConversationTurn) {
+  const native = !turn.callId && /^([\w.:-]+)\(([\s\S]*)$/.exec(turn.text);
+  const name = native ? native[1] : turn.text;
+  const nativeInput = native ? native[2].replace(/\)$/, "") : undefined;
+  let args: Record<string, unknown> = {};
+  if (turn.detail?.startsWith("{")) {
+    try {
+      args = JSON.parse(turn.detail) as Record<string, unknown>;
+    } catch {
+      /* Large previews can be clipped. */
     }
-  } catch {
-    // Large argument previews can end in a truncation marker.
   }
-  return "";
-}
-
-function activityKind(turn: ConversationTurn): keyof typeof icons {
-  if (turn.role === "reasoning") return "reasoning";
-  if (turn.role !== "tool") return "activity";
-  if (/^(?:(?:functions\.)?exec_command|bash|shell|ran|running)\b/i.test(turn.text))
-    return "command";
-  if (
+  const command = args.command ?? args.cmd;
+  const patchPath = turn.detail?.startsWith("*** Begin Patch")
+    ? /^\*\*\* (?:Update|Add|Delete) File: (.+)$/m.exec(turn.detail)?.[1]
+    : undefined;
+  const file = args.file_path ?? args.path ?? patchPath ?? nativeInput;
+  const shortPath =
+    typeof file === "string"
+      ? file.split("\n")[0].replace(/^(?:\/|[A-Za-z]:[\\/]).*[\\/]([^\\/]+)$/, "$1")
+      : "";
+  let kind: keyof typeof icons = "tool";
+  let title = name;
+  if (/^(?:(?:functions\.)?exec_command|bash|shell|ran|running)\b/i.test(name)) {
+    kind = "command";
+    const value = typeof command === "string" ? command : nativeInput;
+    if (value)
+      title =
+        (turn.output !== undefined || turn.failed || native ? "Ran " : "Running ") + value.trim();
+  } else if (
     /^(?:(?:functions\.)?apply_patch|read|edit|multiedit|write|edited|editing|added|deleted)\b/i.test(
-      turn.text,
+      name,
     )
-  )
-    return "file";
-  return "tool";
+  ) {
+    kind = "file";
+    if (shortPath) {
+      const verb = /^read$/i.test(name) ? "Read" : /^write$/i.test(name) ? "Write" : "Edit";
+      title = verb + " " + shortPath;
+    }
+  } else {
+    const target = args.pattern ?? args.query ?? args.url ?? nativeInput;
+    if (typeof target === "string") title += " " + target;
+  }
+  const plainCommand = kind === "command" && typeof command === "string";
+  const parameters = plainCommand
+    ? Object.fromEntries(Object.entries(args).filter(([key]) => key !== "command" && key !== "cmd"))
+    : {};
+  return {
+    kind,
+    title: title.replace(/\s+/g, " ").trim(),
+    parameters,
+    nativeInput,
+    detail: plainCommand ? command : turn.detail,
+    inputLabel: plainCommand ? "Command" : turn.callId ? "Input" : "Details",
+  };
 }
 
 export function activityElement(turn: ConversationTurn): HTMLElement {
-  const kind = activityKind(turn);
-  const reasoning = kind === "reasoning";
+  const tool = turn.role === "tool" ? describeTool(turn) : undefined;
+  const reasoning = turn.role === "reasoning";
+  const kind = tool?.kind ?? (reasoning ? "reasoning" : "activity");
   const headingMatch = reasoning && /^\*\*([^*\n]+)\*\*(?:\s*\n|$)/.exec(turn.text);
   const bodyText = headingMatch ? turn.text.slice(headingMatch[0].length).trimStart() : turn.text;
   const title = reasoning
     ? headingMatch
       ? headingMatch[1]
       : "Reasoning summary"
-    : turn.role === "tool-result"
-      ? "Tool result"
-      : turn.text;
+    : (tool?.title ?? (turn.role === "tool-result" ? "Tool result" : turn.text));
   const hasBody =
+    tool?.nativeInput !== undefined ||
     (reasoning && !!bodyText) ||
     turn.detail !== undefined ||
     turn.output !== undefined ||
@@ -70,14 +97,7 @@ export function activityElement(turn: ConversationTurn): HTMLElement {
   const name = document.createElement("strong");
   name.textContent = title;
   heading.append(icon, name);
-  const target = turn.role === "tool" && toolTarget(turn.detail);
-  if (target) {
-    const hint = document.createElement("code");
-    hint.className = "conversation-tool-target";
-    hint.textContent = target;
-    hint.title = target;
-    heading.append(hint);
-  }
+  if (tool) name.title = title;
   if (turn.failed) {
     const error = document.createElement("span");
     error.className = "conversation-tool-error";
@@ -100,7 +120,11 @@ export function activityElement(turn: ConversationTurn): HTMLElement {
       pre.textContent = text || "(empty)";
       box.append(name, pre);
     };
-    if (turn.detail !== undefined) block(turn.callId ? "Input" : "Details", turn.detail);
+    if (tool?.nativeInput !== undefined) block("Input", tool.nativeInput);
+    if (turn.detail !== undefined)
+      block(tool?.inputLabel ?? "Details", tool?.detail ?? turn.detail);
+    if (tool && Object.keys(tool.parameters).length)
+      block("Parameters", JSON.stringify(tool.parameters, null, 2));
     if (turn.output !== undefined) block("Output", turn.output);
     if (turn.role === "tool-result") block("Output", turn.text);
   }

@@ -113,7 +113,7 @@ describe("conversation session indicators", () => {
     expect(explicit.footer?.access).toBe("danger-full-access");
     const bar = new ConversationSettingsBar();
     bar.update(screen.footer!);
-    expect(bar.el.lastElementChild?.textContent).toBe("AccessUnknown");
+    expect(bar.el.lastElementChild?.hasAttribute("hidden")).toBe(true);
     for (const [access, label] of [
       ["workspace-write", "Workspace write"],
       ["danger-full-access", "Full access"],

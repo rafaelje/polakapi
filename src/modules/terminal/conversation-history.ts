@@ -125,6 +125,7 @@ function lastUser(turns: ConversationTurn[], matches: (text: string) => boolean)
 export function withLiveTurns(
   saved: ConversationTurn[],
   live: ConversationTurn[],
+  structuredClaude = false,
 ): ConversationTurn[] {
   if (!saved.length) return live;
   const user = lastUser(saved, () => true);
@@ -136,6 +137,7 @@ export function withLiveTurns(
   const liveNext = live.findIndex((turn, i) => i > anchor && turn.role === "user");
   const next = liveNext < 0 ? live.length : liveNext;
   const recorded = saved.slice(user + 1);
+  if (structuredClaude && recorded.length) return saved.concat(live.slice(next));
   const hasActivity = recorded.some((turn) => turn.role === "tool" || turn.role === "reasoning");
   const pending = live
     .slice(anchor + 1, next)

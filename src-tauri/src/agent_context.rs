@@ -1,6 +1,7 @@
 mod activity;
 pub mod conversation;
 mod conversation_codex;
+pub mod conversation_defaults;
 mod conversation_events;
 mod conversation_settings;
 mod identity;

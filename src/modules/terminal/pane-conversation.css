@@ -332,18 +332,9 @@ summary.conversation-activity-heading::after {
 details[open] > .conversation-activity-heading::after {
   transform: rotate(45deg);
 }
-.conversation-activity-heading .conversation-tool-target {
-  margin: 0;
-  padding: 0 6px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--panel);
-  color: var(--activity-color);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
 .conversation-tool-error {
+  flex: none;
+  white-space: nowrap;
   font-weight: 600;
 }
 .conversation-group summary:focus-visible {
@@ -378,4 +369,204 @@ details[open] > .conversation-activity-heading::after {
 }
 .conversation-full-access dd {
   color: #f0bb86;
+}
+
+.pane--conversation > .pane-body {
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.pane-conversation {
+  isolation: isolate;
+  z-index: 1;
+  overflow: hidden;
+}
+.conversation-scroll,
+.conversation-steps,
+.conversation-group,
+.conversation-message {
+  min-width: 0;
+  max-width: 100%;
+}
+.conversation-steps {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+.conversation-message,
+.conversation-group,
+.conversation-activity {
+  flex: none;
+  box-sizing: border-box;
+}
+.conversation-turns > .conversation-assistant {
+  align-self: stretch;
+  padding: 4px 2px;
+  background: transparent;
+  color: var(--text);
+}
+.conversation-assistant,
+.conversation-reasoning-text {
+  white-space: normal;
+  line-height: 1.65;
+}
+.conversation-message :is(p, ul, ol, blockquote, h3, h4, h5, h6) {
+  margin: 0 0 0.72em;
+}
+.conversation-message :is(p, ul, ol, blockquote, h3, h4, h5, h6):last-child {
+  margin-bottom: 0;
+}
+.conversation-message :is(h3, h4, h5, h6) {
+  margin-top: 1.05em;
+  line-height: 1.35;
+  font-weight: 620;
+}
+.conversation-message :is(h3, h4, h5, h6):first-child {
+  margin-top: 0;
+}
+.conversation-message h3 {
+  font-size: 1.2em;
+}
+.conversation-message h4 {
+  font-size: 1.1em;
+}
+.conversation-message :is(ul, ol) {
+  padding-inline-start: 1.55em;
+}
+.conversation-message li + li {
+  margin-top: 0.25em;
+}
+.conversation-message blockquote {
+  border-inline-start: 2px solid var(--border);
+  padding-inline-start: 12px;
+}
+.conversation-message :not(pre) > code {
+  border-radius: 4px;
+  padding: 1px 4px;
+  background: var(--panel);
+}
+.conversation-table {
+  max-width: 100%;
+  overflow-x: auto;
+  margin-block: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.conversation-table table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: start;
+  line-height: 1.5;
+  font-size: 13px;
+}
+.conversation-table :is(th, td) {
+  min-width: 6.5em;
+  vertical-align: top;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.conversation-table th {
+  font-weight: 600;
+  text-align: start;
+  background: var(--panel);
+}
+.conversation-table tr:last-child td {
+  border-bottom: 0;
+}
+.conversation-message pre {
+  max-width: 100%;
+  box-sizing: border-box;
+  font:
+    12px/1.6 ui-monospace,
+    monospace;
+}
+.conversation-activity-heading {
+  padding: 3px 0;
+  min-height: 22px;
+  align-items: center;
+  white-space: normal;
+}
+.conversation-activity-heading strong {
+  min-width: 0;
+}
+.conversation-activity-heading svg {
+  align-self: center;
+  margin: 0;
+}
+.conversation-activity pre {
+  max-height: 16rem;
+  overflow: auto;
+  white-space: pre;
+}
+.conversation-permission {
+  padding: 14px 16px;
+  margin-bottom: 10px;
+  border: 1px solid color-mix(in srgb, #deac72 36%, var(--border));
+  border-radius: 9px;
+  background: var(--panel);
+  max-height: 50vh;
+  overflow: auto;
+}
+.conversation-permission h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+.conversation-permission-context {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.conversation-permission-actions {
+  margin: 12px 0 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.conversation-permission button {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font: inherit;
+  cursor: pointer;
+}
+.conversation-permission button:hover {
+  border-color: var(--accent);
+}
+.conversation-permission button:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.conversation-permission .conversation-open-native {
+  background: transparent;
+  padding: 4px 0;
+  border: 0;
+  font-size: 12px;
+  text-decoration: underline;
+}
+.conversation-native-preview {
+  max-height: 40vh;
+  overflow: auto;
+  margin: 0 0 10px;
+  padding: 10px;
+  background: var(--panel);
+  color: var(--text);
+  border-radius: 8px;
+  font:
+    12px/1.55 ui-monospace,
+    monospace;
+  white-space: pre;
+}
+.activity-command .conversation-activity-heading strong,
+.activity-file .conversation-activity-heading strong,
+.activity-tool .conversation-activity-heading strong {
+  flex: 0 1 auto;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.conversation-message :is(h5, h6) {
+  font-size: 1em;
 }

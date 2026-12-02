@@ -1,3 +1,4 @@
+import { codexPermission, type PermissionPrompt } from "./conversation-permission";
 import type { Terminal } from "@xterm/xterm";
 
 import { bannerSettings, footerSettings, type ConversationSettings } from "./conversation-settings";
@@ -15,6 +16,8 @@ export interface ConversationTurn {
 export interface ConversationScreen {
   turns: ConversationTurn[];
   working?: boolean;
+  permission?: PermissionPrompt;
+  nativeScreen?: string;
   banner?: ConversationSettings;
   footer?: ConversationSettings;
   input: "ready" | "terminal-draft" | "unavailable";
@@ -194,7 +197,7 @@ export function projectConversation(
     } else if (!DECORATION.test(line) && current) {
       if (
         (current.role === "tool" || current.role === "activity") &&
-        /^\s*(?:[└├│⎿]| {4})/.test(line)
+        (agent === "claude" || /^\s*(?:[└├│⎿]| {4})/.test(line))
       ) {
         const detail = line.replace(/^\s*[└├│⎿]\s*/, "").trimEnd();
         current.detail = current.detail === undefined ? detail : current.detail + "\n" + detail;
@@ -252,7 +255,13 @@ export function readConversation(
   viewport?: ConversationViewport,
 ): ConversationScreen {
   const buffer = term.buffer.active;
-  if (!term.modes.bracketedPasteMode) return { turns: [], input: "unavailable" };
+  const visible: string[] = [];
+  for (let i = buffer.baseY; i < buffer.length; i++)
+    visible.push(buffer.getLine(i)?.translateToString(true) ?? "");
+  const permission = agent === "codex" ? codexPermission(visible) : undefined;
+  if (permission) return { turns: [], input: "unavailable", permission };
+  const nativeScreen = visible.join("\n").trimEnd();
+  if (!term.modes.bracketedPasteMode) return { turns: [], input: "unavailable", nativeScreen };
   const rows: Row[] = [];
   for (let i = 0; i < buffer.length; i++) {
     const line = buffer.getLine(i);
@@ -263,7 +272,7 @@ export function readConversation(
     rows.push({ text, wrapped: line.isWrapped, hint: !!cell && !!cell.isDim() });
   }
   while (rows.length && !rows[rows.length - 1].text.trim()) rows.pop();
-  return projectConversation(
+  const projection = projectConversation(
     agent,
     rows,
     buffer.baseY + buffer.cursorY,
@@ -271,6 +280,8 @@ export function readConversation(
     viewport,
     buffer.type === "alternate",
   );
+  if (projection.input === "unavailable") projection.nativeScreen = nativeScreen;
+  return projection;
 }
 
 export function conversationInput(text: string): string {

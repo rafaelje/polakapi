@@ -14,6 +14,8 @@ const accessLabels: Record<string, string> = {
   ":read-only": "Read only",
   "external-sandbox": "External sandbox",
   managed: "Managed access",
+  "cli-default": "CLI default",
+  ":danger-full-access": "Full access",
   default: "Ask permissions",
   acceptEdits: "Accept edits",
   bypassPermissions: "Bypass permissions",
@@ -29,6 +31,20 @@ const codexModel = new RegExp(
 );
 const claudeModel = /\b((?:Opus|Sonnet|Haiku)\s+[\d.]+(?:\s*\[1m\])?)/i;
 const claudeEffort = new RegExp("(?:/|\\bwith\\s+)(" + effortLevels + ")\\b", "i");
+
+export function codexTitleSettings(title: string | null): {
+  id: string | null;
+  settings: ConversationSettings;
+} {
+  const parts = (title ?? "").split(" | ");
+  const id = /^[0-9a-f]{8}-[0-9a-f-]{15,28}(?:\.\.\.|…)?$/i.test(parts[0]) ? parts.shift()! : null;
+  const [model, effort] = parts;
+  const settings =
+    model && /^[\w.-]+$/.test(model) && effortLevels.split("|").includes(effort)
+      ? { model, effort }
+      : {};
+  return { id, settings };
+}
 
 function fromClaudeLabel(text: string): ConversationSettings {
   const model = claudeModel.exec(text)?.[1];
@@ -73,6 +89,16 @@ export function footerSettings(agent: ConversationAgent, lines: string[]): Conve
         result.access = value === "full-access" ? "danger-full-access" : value;
       }
       if (match) {
+        const mode = line.split(/[·│]/)[1]?.trim().toLowerCase();
+        const access: Record<string, string> = {
+          "read only": "read-only",
+          "read-only": "read-only",
+          "workspace write": "workspace-write",
+          "workspace-write": "workspace-write",
+          "full access": "danger-full-access",
+          "default permissions": "cli-default",
+        };
+        if (mode && access[mode]) result.access = access[mode];
         result.model = match[1];
         if (match[2]) result.effort = match[2].toLowerCase();
       }
@@ -80,7 +106,7 @@ export function footerSettings(agent: ConversationAgent, lines: string[]): Conve
       const label = /(?:^|[│|])\s*MODEL:\s*([^│|]+)/i.exec(line);
       if (label) Object.assign(result, fromClaudeLabel(label[1]));
       const mode =
-        /^\s*(?:[⏵▶]+\s*)?(accept edits|bypass permissions|plan mode|auto mode|don't ask) on\b/i.exec(
+        /^\s*(?:[⏵▶⏸⏩]+\s*)?(accept edits|bypass permissions|plan mode|auto mode|don't ask) on\b/i.exec(
           line,
         );
       if (mode) {
@@ -120,16 +146,21 @@ export class ConversationSettingsBar {
     this.update({});
   }
 
-  update(settings: ConversationSettings): void {
+  update(settings: ConversationSettings, defaults: ConversationSettings = {}): void {
     for (const [field, element] of this.values) {
-      const raw = settings[field];
+      const raw = settings[field] ?? defaults[field];
+      const chip = element.parentElement!;
+      chip.hidden = !raw;
+      chip.title =
+        (settings[field] ? "Session " : "Configured ") +
+        fields[field].toLowerCase() +
+        ": " +
+        (raw ?? "");
       const display = raw && field === "access" ? (accessLabels[raw] ?? raw) : raw;
-      const text = display || "Unknown";
+      const text = display || "";
       if (element.textContent === text) continue;
       element.textContent = text;
-      element.parentElement!.title = display
-        ? fields[field] + ": " + display
-        : fields[field] + " unavailable from this session";
+
       element.parentElement!.classList.toggle(
         "conversation-full-access",
         field === "access" && raw === "danger-full-access",

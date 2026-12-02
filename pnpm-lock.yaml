@@ -41,6 +41,9 @@ importers:
       highlight.js:
         specifier: ^11.12.0
         version: 11.12.0
+      marked:
+        specifier: 16.4.2
+        version: 16.4.2
       mermaid:
         specifier: ^12.2.0
         version: 12.2.0

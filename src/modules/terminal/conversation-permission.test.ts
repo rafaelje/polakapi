@@ -1,0 +1,132 @@
+import { activityElement } from "./conversation-activity";
+import { expect, it, vi } from "vitest";
+import { codexPermission, ConversationPermission } from "./conversation-permission";
+import { renderConversationText } from "./conversation-content";
+import { withLiveTurns } from "./conversation-history";
+import { codexTitleSettings, footerSettings } from "./conversation-settings";
+
+const screen = [
+  "Folder access",
+  "/tmp/review",
+  "",
+  "Trust this folder? Folder settings can run code.",
+  "› 1. Trust and continue",
+  "  2. Back to Agent Command Center",
+  "",
+  "enter continue · esc back",
+];
+it("mirrors a live trust prompt and confirms only the clicked option after the native selection moves", async () => {
+  const initial = codexPermission(screen)!;
+  expect(initial.body).toContain("/tmp/review");
+  expect(codexPermission([...screen, "› Write a message"])).toBeUndefined();
+  let current: typeof initial | undefined = initial;
+  const write = vi.fn((s: string) => {
+    current = s === "\r" ? undefined : { ...initial, selected: 1 };
+    return Promise.resolve();
+  });
+  const panel = new ConversationPermission(
+    () => current,
+    write,
+    () => {},
+  );
+  panel.update(initial);
+  expect(write).not.toHaveBeenCalled();
+  panel.el.querySelectorAll("button")[1].click();
+  await vi.waitFor(() => expect(write.mock.calls.map((c) => c[0])).toEqual(["\x1b[B", "\r"]));
+});
+
+it("never answers a replacement prompt with a different command or folder", async () => {
+  const original = codexPermission(screen)!;
+  let current = original;
+  const write = vi.fn(() => {
+    current = { ...original, body: "/tmp/other", selected: 1 };
+    return Promise.resolve();
+  });
+  const panel = new ConversationPermission(
+    () => current,
+    write,
+    () => {},
+  );
+  panel.update(original);
+  panel.el.querySelectorAll("button")[1].click();
+  await new Promise((r) => setTimeout(r, 65));
+  expect(write).toHaveBeenCalledTimes(1);
+});
+
+it("renders structured and native Claude tables, source code and links without duplicating painted terminal output", () => {
+  const answer =
+    "## Stack\n\n| Layer | Version |\n|---|---|\n| Runtime | Node 22 |\n| Web | React |\n\n- **Tests** passed";
+  const fragment = renderConversationText(answer, true);
+  expect(fragment.querySelectorAll("th")).toHaveLength(2);
+  expect(fragment.querySelectorAll("tbody tr")).toHaveLength(2);
+  expect(fragment.querySelector("li strong")?.textContent).toBe("Tests");
+  const box = "┌─────┬─────┐\n│Name │Value│\n├─────┼─────┤\n│App  │22   │\n└─────┴─────┘";
+  expect(renderConversationText(box, true).querySelector("td")?.textContent).toBe("App");
+  const saved = [
+    { role: "user", text: "Review" },
+    { role: "assistant", text: answer },
+  ] as const;
+  expect(withLiveTurns([...saved], [saved[0], { role: "assistant", text: box }], true)).toEqual(
+    saved,
+  );
+});
+
+it("keeps the exact Codex thread identity while reading live settings and Claude plan mode", () => {
+  const id = "01a2356c-2df5-7642-b822-fcb82...";
+  expect(codexTitleSettings(id + " | gpt-5.4 | low")).toEqual({
+    id,
+    settings: { model: "gpt-5.4", effort: "low" },
+  });
+  expect(footerSettings("codex", ["gpt-5.4 high · Full Access · /project"])).toMatchObject({
+    access: "danger-full-access",
+  });
+  expect(footerSettings("claude", ["⏸ plan mode on (shift+tab to cycle)"])).toEqual({
+    access: "plan",
+  });
+});
+
+it("gives Claude, structured Codex, and native Codex commands the same collapsed row", () => {
+  const command = "git status --short --branch";
+  const tools = [
+    {
+      role: "tool",
+      text: "Bash",
+      callId: "a",
+      detail: JSON.stringify({ command, description: "Inspect changes" }),
+      output: "main",
+    },
+    {
+      role: "tool",
+      text: "exec_command",
+      callId: "b",
+      detail: JSON.stringify({ cmd: command }),
+      output: "main",
+    },
+    { role: "tool", text: "Ran " + command, detail: "main" },
+  ] as const;
+  const boxes = tools.map(activityElement);
+  for (const box of boxes) {
+    expect(box.className).toBe("conversation-activity activity-command");
+    expect(box.querySelector("summary strong")?.textContent).toBe("Ran " + command);
+    expect(box.querySelector("summary code")).toBeNull();
+    expect(box.hasAttribute("open")).toBe(false);
+  }
+  expect(boxes[0].querySelector("pre")?.textContent).toBe(command);
+  expect(boxes[0].textContent).toContain("Inspect changes");
+});
+
+it("preserves the command, reason, and scope of the three native Codex approval choices", () => {
+  const request = codexPermission([
+    "Would you like to run the following command?",
+    "Environment: local",
+    "Reason: Print a marker?",
+    "$ echo marker",
+    "› 1. Yes, proceed (y)",
+    "2. Yes, and don't ask again for commands that start with echo marker (p)",
+    "3. No, and tell Codex what to do differently (esc)",
+    "Press enter to confirm or esc to cancel",
+  ]);
+  expect(request?.body).toContain("$ echo marker");
+  expect(request?.options).toHaveLength(3);
+  expect(request?.options[1]).toContain("don't ask again");
+});

@@ -42,6 +42,7 @@ mod tests {
             child: Mutex::new(child),
             replay: Mutex::new(Default::default()),
             cli: None,
+            launch_args: vec![],
             cwd: None,
         })
     }
