@@ -62,6 +62,7 @@ export class TerminalPane {
   private term: Terminal;
   private conversation?: PaneConversation;
   private cliId?: string;
+  private codexTitle: string | null = null;
   private commandOutput: TerminalCommandOutput | null = null;
   private blockActions: TerminalBlockActions | null = null;
   private commandsDone = 0;
@@ -161,6 +162,14 @@ export class TerminalPane {
   async attach(host: HTMLElement, opts?: PaneCreateOptions): Promise<void> {
     host.append(this.el);
     this.term.open(this.bodyEl);
+    if (opts?.cliId === "codex") {
+      this.codexTitle = opts.snapshot?.codexTitle ?? null;
+      this.disposables.push(
+        this.term.onTitleChange((title) => {
+          this.codexTitle = title;
+        }),
+      );
+    }
     this.commandOutput = new TerminalCommandOutput(this.term);
     this.disposables.push(this.commandOutput);
     this.blockActions = new TerminalBlockActions(this.term, this.bodyEl, this.commandOutput);
@@ -350,6 +359,7 @@ export class TerminalPane {
         this.checkpoint();
         resolve({
           screen: this.checkpointScreen,
+          ...(this.codexTitle ? { codexTitle: this.codexTitle } : {}),
           ...(this.replay.length > 0 ? { replay: this.replay.join("") } : {}),
           ...(exited ? { exited: true } : {}),
           offset,
@@ -514,6 +524,7 @@ export class TerminalPane {
         menu: this.menuBtn,
         term: this.term,
         agent: this.cliId,
+        codexTitle: () => this.codexTitle,
         write: (data) => {
           this.lastActivityAt = Date.now();
           return ptyWrite(this.ptyId, data);

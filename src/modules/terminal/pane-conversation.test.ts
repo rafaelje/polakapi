@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Terminal } from "@xterm/xterm";
 import { PaneConversation } from "./pane-conversation";
+import { activityElement } from "./conversation-activity";
 import { renderConversationText } from "./conversation-content";
 import type { ConversationAgent } from "./conversation-screen";
 import type * as ImagePaste from "./terminal-image-paste";
@@ -124,6 +125,24 @@ describe("tab conversations", () => {
     await vi.waitFor(() =>
       expect(f.write).toHaveBeenCalledWith("\x1b[200~/tmp/fixture.png\x1b[201~\r"),
     );
+  });
+
+  it("shows published reasoning and expandable tool inputs, output and errors", () => {
+    const thought = activityElement({ role: "reasoning", text: "**Checking the note**" });
+    expect(thought.hasAttribute("open")).toBe(true);
+    expect(thought.querySelector("strong")?.textContent).toBe("Checking the note");
+    const tool = activityElement({
+      role: "tool",
+      text: "exec_command",
+      callId: "abc",
+      detail: '{"cmd":"cat note.txt"}',
+      output: "<img>not found",
+      failed: true,
+    });
+    expect(tool.querySelector("summary")?.textContent).toContain("cat note.txt");
+    expect(tool.querySelector("summary")?.textContent).toContain("Error");
+    expect(tool.querySelector("img")).toBeNull();
+    expect(tool.querySelectorAll("pre")[1].textContent).toBe("<img>not found");
   });
 
   it("renders agent markup and links as inert text and explicit links", () => {

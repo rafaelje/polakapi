@@ -7,6 +7,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::State;
 
+use super::{
+    conversation_codex,
+    conversation_events::{self, Message},
+};
 use crate::{db::Db, platform_command, pty::PtyStore};
 
 #[derive(Deserialize, Serialize, PartialEq, Debug)]
@@ -14,12 +18,8 @@ use crate::{db::Db, platform_command, pty::PtyStore};
 pub struct Cursor {
     session_id: String,
     offset: u64,
-}
-
-#[derive(Serialize, Debug, PartialEq)]
-pub struct Message {
-    role: String,
-    text: String,
+    #[serde(default)]
+    user_event: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -53,21 +53,29 @@ fn config_root() -> Option<PathBuf> {
 }
 
 #[tauri::command]
-pub async fn claude_conversation(
+pub async fn agent_conversation(
     store: State<'_, Arc<PtyStore>>,
     db: State<'_, Mutex<Db>>,
     pty_id: String,
     cursor: Option<Cursor>,
+    codex_title: Option<String>,
 ) -> Result<Option<Page>, String> {
     let Some(session) = store
         .session(&pty_id)
-        .filter(|s| s.cli.as_deref() == Some("claude"))
+        .filter(|s| matches!(s.cli.as_deref(), Some("claude" | "codex")))
     else {
         return Ok(None);
     };
     let pid = session.child.lock().process_id();
-    let bound = super::current_session(&pty_id, &db);
+    let bound = (session.cli.as_deref() == Some("claude"))
+        .then(|| super::current_session(&pty_id, &db))
+        .flatten();
     tauri::async_runtime::spawn_blocking(move || {
+        if session.cli.as_deref() == Some("codex") {
+            let (id, path) =
+                conversation_codex::source(codex_title.as_deref()?, session.cwd.as_deref()?)?;
+            return read_page(&path, id, cursor, true);
+        }
         let root = config_root()?;
         let (id, cwd) = pid
             .and_then(|pid| registry_entry(&root, pid))
@@ -82,17 +90,18 @@ pub async fn claude_conversation(
             .join("projects")
             .join(super::cwd_slug(&cwd))
             .join(format!("{id}.jsonl"));
-        read_page(&path, id, cursor)
+        read_page(&path, id, cursor, false)
     })
     .await
     .map_err(|error| error.to_string())
 }
 
-fn read_page(path: &Path, session_id: String, cursor: Option<Cursor>) -> Option<Page> {
+fn read_page(path: &Path, session_id: String, cursor: Option<Cursor>, codex: bool) -> Option<Page> {
     let mut file = File::open(path).ok()?;
     let length = file.metadata().ok()?.len();
     let previous = cursor.filter(|c| c.session_id == session_id && c.offset <= length);
     let start = previous.as_ref().map_or(0, |c| c.offset);
+    let mut user_event = previous.as_ref().and_then(|c| c.user_event.clone());
     file.seek(SeekFrom::Start(start)).ok()?;
     let mut input = BufReader::new(file);
     let mut offset = start;
@@ -119,50 +128,22 @@ fn read_page(path: &Path, session_id: String, cursor: Option<Cursor>) -> Option<
         }
         offset += bytes;
         if let Ok(record) = serde_json::from_slice::<Value>(&line) {
-            if let Some(message) = message(&record) {
-                turns.push(message);
+            if codex {
+                conversation_events::codex(&record, &mut turns, &mut user_event);
+            } else {
+                conversation_events::claude(&record, &mut turns);
             }
         }
     }
     Some(Page {
         reset: previous.is_none(),
         more: offset < length && offset - start >= 1024 * 1024,
-        cursor: Cursor { session_id, offset },
+        cursor: Cursor {
+            session_id,
+            offset,
+            user_event,
+        },
         turns,
-    })
-}
-
-fn message(record: &Value) -> Option<Message> {
-    let role = record.get("type")?.as_str()?;
-    if !matches!(role, "user" | "assistant")
-        || ["isMeta", "isSidechain", "isCompactSummary"]
-            .iter()
-            .any(|key| record.get(key).and_then(Value::as_bool) == Some(true))
-    {
-        return None;
-    }
-    let content = record.pointer("/message/content")?;
-    let text = match content.as_str() {
-        Some(text) => text.to_string(),
-        None => content
-            .as_array()?
-            .iter()
-            .filter(|b| b["type"] == "text")
-            .filter_map(|b| b["text"].as_str())
-            .collect::<Vec<_>>()
-            .join("\n\n"),
-    };
-    if text.is_empty()
-        || (role == "user"
-            && (text.starts_with("<system-reminder>")
-                || text.starts_with("<local-command-")
-                || text.starts_with("<command-name>")))
-    {
-        return None;
-    }
-    Some(Message {
-        role: role.to_string(),
-        text,
     })
 }
 
@@ -197,22 +178,19 @@ mod tests {
             r#"{{"type":"assistant","message":{{"content":[{{"type":"text","text":"two"}}]}}}}"#
         )
         .unwrap();
-        let first = read_page(f.path(), "A".into(), None).unwrap();
+        let first = read_page(f.path(), "A".into(), None, false).unwrap();
         assert!(first.reset);
         assert_eq!(first.turns.len(), 1);
         writeln!(f).unwrap();
         writeln!(f, r#"{{"type":"user","message":{{"content":[{{"type":"tool_result","content":"private"}}]}}}}"#).unwrap();
-        let next = read_page(f.path(), "A".into(), Some(first.cursor)).unwrap();
+        let next = read_page(f.path(), "A".into(), Some(first.cursor), false).unwrap();
         assert!(!next.reset);
-        assert_eq!(
-            next.turns,
-            [Message {
-                role: "assistant".into(),
-                text: "two".into()
-            }]
-        );
-        let reset = read_page(f.path(), "B".into(), Some(next.cursor)).unwrap();
+        assert_eq!(next.turns.len(), 2);
+        assert_eq!(next.turns[0].role, "assistant");
+        assert_eq!(next.turns[0].text, "two");
+        assert_eq!(next.turns[1].role, "tool-result");
+        let reset = read_page(f.path(), "B".into(), Some(next.cursor), false).unwrap();
         assert!(reset.reset);
-        assert_eq!(reset.turns.len(), 2);
+        assert_eq!(reset.turns.len(), 3);
     }
 }

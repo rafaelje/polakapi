@@ -2,8 +2,12 @@ import type { Terminal } from "@xterm/xterm";
 
 export type ConversationAgent = "codex" | "claude";
 export interface ConversationTurn {
-  role: "user" | "assistant";
+  role: "user" | "assistant" | "tool" | "reasoning" | "activity" | "tool-result";
   text: string;
+  detail?: string;
+  output?: string;
+  callId?: string;
+  failed?: boolean;
 }
 export interface ConversationScreen {
   turns: ConversationTurn[];
@@ -18,11 +22,14 @@ interface Row {
 }
 
 const RULE = /^\s*[─━]{3,}\s*$/;
-const DECORATION =
-  /^\s*(?:[─━]{3,}|[✻✽✶✢✳✴·✦].*\b(?:for \d|…)|Worked for <?\d|[└⎿]|Ran \d+ (?:shell )?commands?\b)/;
-const WORKING = /^\s*(?:• Working \(.*esc to interrupt|[✻✽✶✢✳✴·✦]\s*[^ ]+…)/i;
-const TOOL =
-  /^(?:Explored$|Ran (?:a |\d+ )?(?:shell )?commands?\b|Searched for |Bash\(|Read\(|Write\(|Edit\(|Grep\(|Glob\()/;
+const DECORATION = /^\s*(?:[─━]{3,}|[✻✽✶✢✳✴·✦].*\bfor \d|Worked for <?\d)/;
+const SPINNER = /^\s*[✻✽✶✢✳✴·✦]\s*[^ ]+…/;
+const PROGRESS = /^\s*• (.+?) \(.*esc to interrupt.*\)\s*$/i;
+const CODEX_TOOL =
+  /^(?:Explored$|(?:Ran|Running|Called|Calling|Edited|Editing|Added|Deleted|Searching|Searched|Updated plan)\b)/;
+const CLAUDE_TOOL = /^[\w.:-]+\(/;
+const GROUP =
+  /^(?:Thought for <?\d+(?:ms|s|m|h)|(?:Ran|Read|Searched|Edited|Wrote|Listed|Called) \d+ (?:shell commands?|files?|patterns?|director(?:y|ies)|tools?))\b/i;
 const MENU = /^(?:\d+[.)]\s|Yes, |No, |Allow once|Always allow)/i;
 const CODEX_STATUS = /for shortcuts|context (?:left|\d+% used)|esc to interrupt|⏎ send/i;
 
@@ -57,6 +64,45 @@ function composer(
 export class ConversationViewport {
   private earlier: Row[] = [];
   private previous: Row[] = [];
+
+  private progress = new Map<string, { text: string; after: number }[]>();
+
+  addProgress(turns: ConversationTurn[], label: string | undefined): ConversationTurn[] {
+    let key = "";
+    let start = -1;
+    const result: ConversationTurn[] = [];
+    const counts = new Map<string, number>();
+    const close = (end: number): void => {
+      const seen = this.progress.get(key);
+      if (!seen || start === -1) return;
+      for (const entry of seen.slice().reverse()) {
+        const at = Math.min(start + 1 + entry.after, end);
+        result.splice(at, 0, { role: "reasoning", text: entry.text });
+      }
+    };
+    if (!turns.length) this.progress.clear();
+    for (const turn of turns) {
+      if (turn.role === "user") {
+        close(result.length);
+        start = result.length;
+        const count = (counts.get(turn.text) ?? 0) + 1;
+        counts.set(turn.text, count);
+        key = count + "\n" + turn.text;
+      }
+      result.push(turn);
+    }
+    if (label && key) {
+      const seen = this.progress.get(key) ?? [];
+      if (!seen.some((entry) => entry.text === label)) {
+        seen.push({ text: label, after: result.length - start - 1 });
+        this.progress.set(key, seen);
+        if (this.progress.size > 128)
+          this.progress.delete(this.progress.keys().next().value as string);
+      }
+    }
+    close(result.length);
+    return result;
+  }
 
   update(rows: Row[]): Row[] {
     let first = 0;
@@ -96,13 +142,15 @@ export function projectConversation(
   cursorRow: number,
   cursorX: number,
   viewport?: ConversationViewport,
+  alternate = true,
 ): ConversationScreen {
   const box = composer(agent, rows, cursorRow);
   if (!box) return { turns: [], input: "unavailable" };
   const turns: ConversationTurn[] = [];
   let current: ConversationTurn | undefined;
   let paragraphBreak = false;
-  let skipTool = false;
+  let progress: string | undefined;
+  let working = false;
   const marker = agent === "codex" ? /^\s*›(?: |$)(.*)/ : /^\s*❯(?: |$)(.*)/;
   const bullet = agent === "codex" ? /^\s*•(?: |$)(.*)/ : /^\s*[⏺●](?: |$)(.*)/;
   const start = (role: ConversationTurn["role"], text: string): void => {
@@ -112,31 +160,44 @@ export function projectConversation(
   };
 
   const history = rows.slice(0, box.start);
-  const working = history.slice(-5).some((row) => WORKING.test(row.text));
-  const spoken = history.filter((row) => !WORKING.test(row.text));
-  for (const row of viewport ? viewport.update(spoken) : spoken) {
+  const spoken = history.filter(({ text }) => {
+    const match = agent === "codex" && PROGRESS.exec(text);
+    if (!match && !SPINNER.test(text)) return true;
+    working = true;
+    if (match && !/^(?:Working|Thinking|Processing)$/i.test(match[1])) progress = match[1];
+    return false;
+  });
+  for (const row of viewport && alternate ? viewport.update(spoken) : spoken) {
     const line = row.text;
-    if (row.wrapped && current && !skipTool) {
-      current.text += line;
+    if (row.wrapped && current) {
+      if (current.role === "tool" && current.detail !== undefined) current.detail += line;
+      else current.text += line;
       continue;
     }
     const user = marker.exec(line);
     const assistant = bullet.exec(line);
     if (user) {
-      skipTool = false;
       start("user", user[1]);
     } else if (assistant) {
-      skipTool = TOOL.test(assistant[1]);
-      if (!skipTool) start("assistant", assistant[1]);
+      const text = assistant[1];
+      const tool = agent === "codex" ? CODEX_TOOL.test(text) : CLAUDE_TOOL.test(text);
+      start(tool ? "tool" : "assistant", text);
     } else if (!line.trim()) {
       paragraphBreak = true;
-    } else if (!DECORATION.test(line) && (current || skipTool)) {
-      if (skipTool && agent === "claude") continue;
-      const followsTool = skipTool;
-      skipTool = false;
-      const content = line.replace(/^ {1,2}/, "");
-      if (!current || followsTool) start("assistant", content);
-      else current.text += (paragraphBreak ? "\n\n" : "\n") + content;
+    } else if (agent === "claude" && GROUP.test(line.trim())) {
+      start("activity", line.trim());
+    } else if (!DECORATION.test(line) && current) {
+      if (
+        (current.role === "tool" || current.role === "activity") &&
+        /^\s*(?:[└├│⎿]| {4})/.test(line)
+      ) {
+        const detail = line.replace(/^\s*[└├│⎿]\s*/, "").trimEnd();
+        current.detail = current.detail === undefined ? detail : current.detail + "\n" + detail;
+      } else {
+        const content = line.replace(/^ {1,2}/, "");
+        if (current.role === "tool" || current.role === "activity") start("assistant", content);
+        else current.text += (paragraphBreak ? "\n\n" : "\n") + content;
+      }
       paragraphBreak = false;
     }
   }
@@ -154,8 +215,13 @@ export function projectConversation(
     (!text || placeholder) && !continuation && !(cursorRow === box.prompt && cursorX > markerEnd)
       ? "ready"
       : "terminal-draft";
+  const messages = turns.filter((turn) => turn.text.trim().length > 0);
   return {
-    turns: turns.filter((turn) => turn.text.trim().length > 0),
+    turns: viewport
+      ? viewport.addProgress(messages, progress)
+      : progress
+        ? [...messages, { role: "reasoning", text: progress }]
+        : messages,
     input,
     ...(working ? { working } : {}),
   };
@@ -183,7 +249,8 @@ export function readConversation(
     rows,
     buffer.baseY + buffer.cursorY,
     buffer.cursorX,
-    buffer.type === "alternate" ? viewport : undefined,
+    viewport,
+    buffer.type === "alternate",
   );
 }
 

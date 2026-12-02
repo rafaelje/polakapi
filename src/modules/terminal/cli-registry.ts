@@ -52,3 +52,10 @@ export function resolveProfile(cliId?: string): CliProfile {
   if (!cliId) return SHELL_PROFILE;
   return ALL_PROFILES.find((p) => p.id === cliId) ?? SHELL_PROFILE;
 }
+
+export function projectLaunchArgs(profile: CliProfile, override?: string[]): string[] | undefined {
+  const args = override ?? profile.args;
+  return profile.id === "codex"
+    ? ["-c", 'tui.terminal_title=["session-id"]', ...(args ?? [])]
+    : args;
+}

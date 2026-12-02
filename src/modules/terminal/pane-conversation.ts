@@ -1,4 +1,5 @@
-import { ClaudeConversationHistory, withLiveTurns } from "./claude-conversation-history";
+import { activityElement } from "./conversation-activity";
+import { ConversationHistory, withLiveTurns } from "./conversation-history";
 import type { Terminal } from "@xterm/xterm";
 import { cliLogo } from "../../shared/cli-logos";
 import { isMacPlatform } from "../../shared/keyboard/shortcuts";
@@ -24,6 +25,7 @@ import "./pane-conversation.css";
 
 interface ConversationHost {
   ptyId: string;
+  codexTitle?: () => string | null;
   pane: HTMLElement;
   body: HTMLElement;
   menu: HTMLElement;
@@ -45,7 +47,7 @@ export class PaneConversation {
   private readonly dialog: HTMLDialogElement;
   private readonly mac = isMacPlatform();
   private turns: ConversationTurn[] = [];
-  private readonly saved?: ClaudeConversationHistory;
+  private readonly saved: ConversationHistory;
   private live: ConversationTurn[] = [];
   private readonly viewport = new ConversationViewport();
   private draftImages: ConversationImage[] = [];
@@ -59,12 +61,12 @@ export class PaneConversation {
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly host: ConversationHost) {
-    if (host.agent === "claude")
-      this.saved = new ClaudeConversationHistory(
-        host.ptyId,
-        () => this.changed(),
-        () => this.view.isConnected && !document.hidden,
-      );
+    this.saved = new ConversationHistory(
+      host.ptyId,
+      () => this.changed(),
+      () => this.view.isConnected && !document.hidden,
+      host.agent === "codex" ? host.codexTitle : undefined,
+    );
     const name = host.agent === "claude" ? "Claude" : "Codex";
     this.view.className = "pane-conversation";
     this.view.setAttribute("aria-label", name + " conversation");
@@ -185,7 +187,7 @@ export class PaneConversation {
     this.view.hidden = !visible;
     this.host.pane.classList.toggle("pane--conversation", visible);
     this.host.body.inert = visible;
-    this.saved?.setActive(visible);
+    this.saved.setActive(visible);
     if (visible) {
       this.refresh();
       this.updateDraft();
@@ -214,7 +216,7 @@ export class PaneConversation {
     const { input } = screen;
     if (input !== "unavailable") this.live = screen.turns;
     if (!this.visible) return;
-    const turns = this.saved ? withLiveTurns(this.saved.turns, this.live) : this.live;
+    const turns = withLiveTurns(this.saved.turns, this.live);
     this.ready = input === "ready";
     this.status.textContent = this.ready
       ? screen.working
@@ -226,31 +228,55 @@ export class PaneConversation {
     this.updateSend();
     const follow =
       this.history.scrollHeight - this.history.scrollTop - this.history.clientHeight < 64;
-    let stable = 0;
-    while (
-      stable < turns.length &&
-      this.turns[stable]?.role === turns[stable].role &&
-      this.turns[stable].text === turns[stable].text
-    )
-      stable++;
-    if (stable === turns.length && stable === this.turns.length) return;
-    while (this.list.children.length > stable) this.list.lastElementChild!.remove();
-    for (const turn of turns.slice(stable)) {
+    let changed = false;
+    for (let i = 0; i < turns.length; i++) {
+      const turn = turns[i],
+        previous = this.turns[i];
+      if (
+        previous &&
+        previous.role === turn.role &&
+        previous.text === turn.text &&
+        previous.detail === turn.detail &&
+        previous.output === turn.output &&
+        previous.failed === turn.failed &&
+        previous.callId === turn.callId
+      )
+        continue;
+      changed = true;
+      const existing = this.list.children[i];
       const message = document.createElement("article");
       message.className = "conversation-message conversation-" + turn.role;
-      message.setAttribute("aria-label", turn.role === "user" ? "You" : this.host.agent);
-      message.append(renderConversationText(turn.text, turn.role === "assistant"));
+      if (turn.role === "user" || turn.role === "assistant") {
+        message.setAttribute("aria-label", turn.role === "user" ? "You" : this.host.agent);
+        message.append(renderConversationText(turn.text, turn.role === "assistant"));
+      } else {
+        const activity = activityElement(turn);
+        const disclosure = existing?.querySelector("details");
+        if (
+          disclosure &&
+          activity instanceof HTMLDetailsElement &&
+          previous?.role === turn.role &&
+          (turn.callId ? turn.callId === previous.callId : previous.text === turn.text)
+        )
+          activity.open = disclosure.open;
+        message.append(activity);
+      }
       if (turn.role === "user") {
         for (const image of this.images.values()) {
           if (turn.text.includes(image.path))
             message.append(imageButton(image, (item) => this.preview(item)));
         }
       }
-      this.list.append(message);
+      if (existing) existing.replaceWith(message);
+      else this.list.append(message);
+    }
+    while (this.list.children.length > turns.length) {
+      this.list.lastElementChild!.remove();
+      changed = true;
     }
     this.turns = turns;
     this.greeting.hidden = !!turns.length;
-    if (follow) this.history.scrollTop = this.history.scrollHeight;
+    if (follow && changed) this.history.scrollTop = this.history.scrollHeight;
   }
 
   private updateDraft(): void {
@@ -349,7 +375,7 @@ export class PaneConversation {
     this.disposed = true;
     this.available = false;
     clearTimeout(this.timer);
-    this.saved?.setActive(false);
+    this.saved.setActive(false);
     this.host.pane.removeEventListener("keydown", this.handleShortcut, true);
     for (const image of this.images.values()) URL.revokeObjectURL(image.url);
     this.toggle.remove();

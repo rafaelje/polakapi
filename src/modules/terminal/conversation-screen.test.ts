@@ -4,13 +4,13 @@ import {
   conversationInput,
   projectConversation,
 } from "./conversation-screen";
-import { withLiveTurns } from "./claude-conversation-history";
+import { appendConversationEvents, withLiveTurns } from "./conversation-history";
 
 const rule = "─".repeat(72);
 const rows = (...lines: string[]) => lines.map((text) => ({ text }));
 
 describe("agent conversation projection", () => {
-  it("keeps multiline messages, filters tool output and reads an unmarked Codex reply", () => {
+  it("keeps multiline messages, Codex tool activity and an unmarked reply", () => {
     const screen = rows(
       "› Explain",
       "",
@@ -26,13 +26,14 @@ describe("agent conversation projection", () => {
     expect(projectConversation("codex", screen, 8, 2)).toEqual({
       turns: [
         { role: "user", text: "Explain\n\nthis file" },
+        { role: "tool", text: "Explored", detail: "Read app.ts" },
         { role: "assistant", text: "It starts the app." },
       ],
       input: "ready",
     });
   });
 
-  it("excludes Claude's suggested prompt, status and tool blocks", () => {
+  it("shows Claude tool calls and their output above the native prompt", () => {
     const screen = rows(
       "❯ How many?",
       "⏺ Bash(wc -l file)",
@@ -47,10 +48,27 @@ describe("agent conversation projection", () => {
     expect(projectConversation("claude", screen, 6, 2)).toEqual({
       turns: [
         { role: "user", text: "How many?" },
+        { role: "tool", text: "Bash(wc -l file)", detail: "18 file" },
         { role: "assistant", text: "18 lines." },
       ],
       input: "ready",
     });
+  });
+
+  it("keeps Claude's folded activity summary separate from the user prompt", () => {
+    const screen = rows(
+      "❯ Read the note",
+      "  Thought for 1s, read 1 file",
+      "⏺ Green.",
+      rule,
+      "❯",
+      rule,
+    );
+    expect(projectConversation("claude", screen, 4, 2).turns).toEqual([
+      { role: "user", text: "Read the note" },
+      { role: "activity", text: "Thought for 1s, read 1 file" },
+      { role: "assistant", text: "Green." },
+    ]);
   });
 
   it("does not submit into a terminal draft, picker, or sign-in screen", () => {
@@ -104,6 +122,53 @@ describe("agent conversation projection", () => {
       { role: "assistant", text: "Two…" },
     ] as const;
     expect(withLiveTurns([...saved], [...live])).toEqual([...saved, ...live.slice(2)]);
+  });
+
+  it("retains a transient Codex reasoning heading after the tool and final answer arrive", () => {
+    const viewport = new ConversationViewport();
+    const read = (...lines: string[]) =>
+      projectConversation(
+        "codex",
+        rows(...lines, "›", "? for shortcuts"),
+        lines.length,
+        2,
+        viewport,
+      );
+    read("› Check", "• Working (0s • esc to interrupt)");
+    read("› Check", "• Checking the local note (1s • esc to interrupt)");
+    const completed = read("› Check", "• Explored", "  └ Read note.txt", "• It is green.");
+    expect(completed.turns.map((turn) => [turn.role, turn.text])).toEqual([
+      ["user", "Check"],
+      ["reasoning", "Checking the local note"],
+      ["tool", "Explored"],
+      ["assistant", "It is green."],
+    ]);
+  });
+
+  it("merges persisted and live activity in order and updates the correct parallel call", () => {
+    const saved = appendConversationEvents(
+      [],
+      [
+        { role: "user", text: "Read" },
+        { role: "tool", text: "Read", callId: "a", detail: "a.txt" },
+        { role: "tool", text: "Read", callId: "b", detail: "b.txt" },
+      ],
+    );
+    const updated = appendConversationEvents(saved, [
+      { role: "tool-result", text: "missing", callId: "b", failed: true },
+      { role: "tool-result", text: "green", callId: "a" },
+      { role: "assistant", text: "**Green**" },
+    ]);
+    expect(updated[1].output).toBe("green");
+    expect(updated[2]).toMatchObject({ output: "missing", failed: true });
+    const merged = withLiveTurns(updated, [
+      { role: "user", text: "Read" },
+      { role: "reasoning", text: "Checking" },
+      { role: "tool", text: "Read(a.txt)" },
+      { role: "activity", text: "Read 1 file" },
+      { role: "assistant", text: "Green" },
+    ]);
+    expect(merged.map((t) => t.text)).toEqual(["Read", "Checking", "Read", "Read", "**Green**"]);
   });
 
   it("submits multiline text as one paste followed by one Enter", () => {

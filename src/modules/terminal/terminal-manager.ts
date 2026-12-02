@@ -6,7 +6,7 @@ import {
   createdPaneSpec,
   patchedPaneSpec,
 } from "./terminal-manager-lifecycle";
-import { resolveProfile } from "./cli-registry";
+import { projectLaunchArgs, resolveProfile } from "./cli-registry";
 import { executeTemplatePlan, planTemplateApplication } from "./layout-templates";
 import {
   paneBoxes,
@@ -207,7 +207,7 @@ export class TerminalManager {
     const cliId = spec?.cliId ?? this.activeCliId;
     const profile = resolveProfile(cliId);
     const command = profile.command || undefined;
-    const baseArgs = spec?.launchArgs ?? profile.args;
+    const baseArgs = projectLaunchArgs(profile, spec?.launchArgs);
     let spawnError: string | null = null;
     if (opts?.adoptPtyId) this.adopting.set(opts.adoptPtyId, pane);
     try {

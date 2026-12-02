@@ -1,5 +1,7 @@
 mod activity;
 pub mod conversation;
+mod conversation_codex;
+mod conversation_events;
 mod identity;
 mod process;
 mod transcript;

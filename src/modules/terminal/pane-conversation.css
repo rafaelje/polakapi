@@ -218,3 +218,35 @@
   border-radius: 4px;
   background: var(--panel);
 }
+
+.conversation-activity {
+  border-inline-start: 2px solid var(--border);
+  padding: 3px 12px;
+  color: color-mix(in srgb, var(--text) 76%, var(--bg));
+  font-size: 13px;
+  min-width: 0;
+}
+.conversation-activity summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.conversation-tool-target {
+  margin-inline-start: 5px;
+}
+.conversation-activity-label {
+  display: block;
+  margin-top: 8px;
+  font-size: 11px;
+}
+.conversation-activity pre {
+  white-space: pre-wrap;
+  max-height: 18rem;
+  overflow: auto;
+  margin: 3px 0 8px;
+}
+.conversation-reasoning-text {
+  margin: 6px 0 2px;
+}
+.conversation-tool-error {
+  color: var(--danger, #e69182);
+}

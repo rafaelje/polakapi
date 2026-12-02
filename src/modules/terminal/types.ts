@@ -12,6 +12,7 @@ export interface PaneCreateOptions {
 /** A pane's screen and scrollback with its colors, and the PTY output offset
  * it covers; output after that offset is replayed on top. */
 export interface PaneSnapshot {
+  codexTitle?: string;
   screen: string;
   /** Original stream after a parser-safe screen checkpoint, including partial sequences. */
   replay?: string;
