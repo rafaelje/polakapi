@@ -70,6 +70,106 @@ async function fixture(
 
 describe("tab conversations", () => {
   it.each(["claude", "codex"] as const)(
+    "streams %s text after a recorded tool and replaces it with the formatted reply",
+    async (agent) => {
+      let finished = false;
+      const tool = agent === "claude" ? "Read" : "exec_command";
+      const url =
+        "http://127.0.0.1:8001/index.html?env=sandbox&mode=FreeToPlay&gameId=sample-1&rtp=95.0&gaffe=false&currency=USD&lang=en&platformType=Desktop";
+      const cursor = { sessionId: "stream", offset: 1 };
+      const initial = [
+        { role: "user", text: "First?" },
+        { role: "tool", text: tool, callId: "call", detail: "{}" },
+      ];
+      const final = {
+        role: "assistant",
+        text: "**The lantern is green.**\n\nOpen `" + url + "`.\n\nIts frame is blue.",
+      };
+      await vi.mocked(invoke).withImplementation(
+        (command) =>
+          Promise.resolve(
+            command === "agent_conversation"
+              ? {
+                  cursor,
+                  reset: true,
+                  more: false,
+                  turns: finished ? [...initial, final] : initial,
+                }
+              : null,
+          ),
+        async () => {
+          const f = await fixture(agent);
+          const redraw = async (text: string) => {
+            const screen =
+              agent === "claude"
+                ? [
+                    "❯ First?",
+                    "  Read 1 file",
+                    "⏺ " + text,
+                    "        ◐ medium · /effort",
+                    "────────────",
+                    "❯ ",
+                    "────────────",
+                    "  esc to interrupt",
+                  ]
+                : [
+                    "› First?",
+                    "• Explored",
+                    "  └ Read note.txt",
+                    "• " + text,
+                    "› ",
+                    "? for shortcuts",
+                  ];
+            await new Promise<void>((done) =>
+              f.term.write("\x1b[2J\x1b[H" + screen.join("\r\n"), done),
+            );
+            f.chat.outputChanged();
+          };
+          const answer = () =>
+            f.pane.querySelector(".conversation-turns > .conversation-assistant");
+          await redraw("The lantern is green.");
+          await vi.waitFor(() => {
+            expect(f.pane.querySelector(".conversation-tool")).not.toBeNull();
+            expect(answer()?.textContent).toBe("The lantern is green.");
+          });
+          const article = answer();
+          const live = "The lantern is green.\r\n\r\n  Open " + url + ".";
+          await redraw(live);
+          await vi.waitFor(() => expect(answer()?.querySelector("a")?.href).toBe(url));
+          const link = answer()!.querySelector("a")!;
+          link.click();
+          expect(invoke).toHaveBeenCalledWith("open_url", { url });
+          await redraw(live + "\r\n\r\n  Its frame is blue.");
+          await vi.waitFor(() => expect(answer()?.textContent).toContain("Its frame is blue."));
+          expect(answer()).toBe(article);
+          expect(answer()?.querySelector("a")).toBe(link);
+          finished = true;
+          f.chat.outputChanged();
+          await vi.waitFor(
+            () =>
+              expect(answer()?.querySelector("strong")?.textContent).toBe("The lantern is green."),
+            { timeout: 2500 },
+          );
+          expect(answer()).toBe(article);
+          const savedLink = answer()!.querySelector<HTMLAnchorElement>("code a")!;
+          expect(savedLink.href).toBe(url);
+          savedLink.focus();
+          savedLink.click();
+          expect(
+            vi
+              .mocked(invoke)
+              .mock.calls.filter(
+                ([command, args]) =>
+                  command === "open_url" && args && "url" in args && args.url === url,
+              ).length,
+          ).toBeGreaterThanOrEqual(2);
+          expect(f.pane.querySelectorAll(".conversation-assistant")).toHaveLength(1);
+        },
+      );
+    },
+  );
+
+  it.each(["claude", "codex"] as const)(
     "opens verified project files from a %s conversation",
     async (agent) => {
       const file = "/project/bin/review.js";
@@ -227,5 +327,23 @@ describe("tab conversations", () => {
       "docs",
       "/tmp/file.ts",
     ]);
+  });
+
+  it("opens web addresses in inline code, code blocks and tool output with their full destinations", () => {
+    const host = "play.dev.example.com";
+    const url = "http://localhost:8001/play?q=a%26b&lang=en#round(2)";
+    const body = renderConversationText(
+      [`\`${host}\` and \`package.json\``, "", "```sh", `curl '${url}'`, "```"].join("\n"),
+      true,
+    );
+    const call = activityElement({ role: "tool", text: "Bash", output: url });
+    expect([...body.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([
+      "https://" + host,
+      url,
+    ]);
+    const result = call.querySelector("pre a") as HTMLAnchorElement;
+    expect(result.textContent).toBe(url);
+    result.click();
+    expect(invoke).toHaveBeenCalledWith("open_url", { url });
   });
 });

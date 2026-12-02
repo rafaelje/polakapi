@@ -83,7 +83,7 @@ export class ConversationTimeline {
 
   constructor(
     private readonly list: HTMLElement,
-    private readonly render: (turn: ConversationTurn) => HTMLElement,
+    private readonly render: (turn: ConversationTurn, existing?: HTMLElement) => HTMLElement,
   ) {}
 
   update(turns: ConversationTurn[], working: boolean, session: string | null): boolean {
@@ -96,7 +96,9 @@ export class ConversationTimeline {
     const entries = turns.map((turn, i) => {
       const previous = this.entries[i];
       if (previous && sameTurn(previous.turn, turn)) return previous;
-      const el = this.render(turn);
+      const existing =
+        turn.role === "assistant" && previous?.turn.role === "assistant" ? previous.el : undefined;
+      const el = this.render(turn, existing);
       if (
         previous?.turn.role === turn.role &&
         (turn.callId ? turn.callId === previous.turn.callId : previous.turn.text === turn.text)

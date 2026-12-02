@@ -168,6 +168,11 @@ export function projectConversation(
   };
 
   const history = rows.slice(0, box.start);
+  if (
+    agent === "claude" &&
+    /^\s*[○◐◑◒◓◔◕●]\s+\w+\s+·\s+\/effort\s*$/i.test(history[history.length - 1]?.text ?? "")
+  )
+    history.pop();
   const spoken = history.filter(({ text }) => {
     const match = agent === "codex" && PROGRESS.exec(text);
     if (!match && !SPINNER.test(text)) return true;
@@ -228,6 +233,7 @@ export function projectConversation(
   const banner = bannerSettings(agent, firstMessage < 0 ? header : header.slice(0, firstMessage));
   const below = agent === "codex" && input === "terminal-draft" ? [] : rows.slice(box.prompt + 1);
   const rule = agent === "claude" ? below.findIndex((row) => RULE.test(row.text)) : -1;
+  if (below.slice(rule + 1).some((row) => /\besc to interrupt\b/i.test(row.text))) working = true;
   const footer = footerSettings(
     agent,
     below

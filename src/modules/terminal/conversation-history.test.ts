@@ -6,6 +6,25 @@ vi.mock("../../shared/tauri/invoke", () => ({ invoke: vi.fn() }));
 
 afterEach(() => vi.useRealTimers());
 
+it("reads new activity promptly and coalesces terminal redraws while a tab is active", async () => {
+  vi.useFakeTimers();
+  const read = vi.mocked(invoke).mockReset().mockResolvedValue(null);
+  const history = new ConversationHistory("pty", vi.fn(), () => true);
+  history.setActive(true);
+  await vi.advanceTimersByTimeAsync(0);
+  for (let i = 0; i < 5; i++) {
+    history.outputChanged();
+    await vi.advanceTimersByTimeAsync(50);
+  }
+  expect(read).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(50);
+  expect(read).toHaveBeenCalledTimes(2);
+  history.outputChanged();
+  history.setActive(false);
+  await vi.advanceTimersByTimeAsync(1200);
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
 it("applies settings-only pages, retains idle values and clears them on a session change", async () => {
   vi.useFakeTimers();
   const change = vi.fn();

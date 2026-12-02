@@ -391,7 +391,7 @@ export class TerminalPane {
 
   private writeToTerminal(data: string): void {
     this.term.write(data, () => {
-      this.conversation?.changed();
+      this.conversation?.outputChanged();
       this.replay.push(data);
       this.replayLength += data.length;
       if (this.replayLength >= REPLAY_MAX_CHARS) this.checkpoint();

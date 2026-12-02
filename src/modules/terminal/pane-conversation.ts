@@ -8,6 +8,7 @@ import {
 } from "./conversation-settings";
 import { activityElement } from "./conversation-activity";
 import { ConversationFileLinks } from "./conversation-file-links";
+import { linkify } from "./conversation-links";
 import { ConversationHistory, withLiveTurns } from "./conversation-history";
 import type { Terminal } from "@xterm/xterm";
 import { cliLogo } from "../../shared/cli-logos";
@@ -23,6 +24,7 @@ import {
 import {
   imageButton,
   renderConversationText,
+  updateConversationMessage,
   type ConversationImage,
 } from "./conversation-content";
 import {
@@ -125,7 +127,7 @@ export class PaneConversation {
     if (logo) this.greeting.prepend(logo);
     this.timeline = new ConversationTimeline(
       this.view.querySelector(".conversation-turns")!,
-      (turn) => this.renderTurn(turn),
+      (turn, existing) => this.renderTurn(turn, existing),
     );
     this.view.querySelector(".conversation-compose")!.after(this.settings.el);
     this.attachments = this.view.querySelector(".conversation-attachments")!;
@@ -231,6 +233,11 @@ export class PaneConversation {
     this.input.focus({ preventScroll: true });
   }
 
+  outputChanged(): void {
+    this.saved.outputChanged();
+    this.changed();
+  }
+
   changed(): void {
     if (
       this.timer !== undefined ||
@@ -238,10 +245,13 @@ export class PaneConversation {
       (!this.visible && this.host.term.buffer.active.type !== "alternate")
     )
       return;
-    this.timer = setTimeout(() => {
-      this.timer = undefined;
-      this.refresh();
-    }, 140);
+    this.timer = setTimeout(
+      () => {
+        this.timer = undefined;
+        this.refresh();
+      },
+      this.visible ? 80 : 140,
+    );
   }
 
   private refresh(): void {
@@ -254,7 +264,10 @@ export class PaneConversation {
     this.permission.update(screen.permission);
     this.nativePreview.hidden = !screen.nativeScreen;
     if (this.nativePreview.textContent !== (screen.nativeScreen ?? ""))
-      this.nativePreview.textContent = screen.nativeScreen ?? "";
+      updateConversationMessage(
+        this.nativePreview,
+        linkify(screen.nativeScreen ?? "", undefined, "block"),
+      );
     this.input.disabled = !!screen.permission;
     this.status.textContent = screen.permission
       ? ""
@@ -300,12 +313,17 @@ export class PaneConversation {
     if (follow && changed) this.history.scrollTop = this.history.scrollHeight;
   }
 
-  private renderTurn(turn: ConversationTurn): HTMLElement {
-    const message = document.createElement("article");
+  private renderTurn(
+    turn: ConversationTurn,
+    message = document.createElement("article"),
+  ): HTMLElement {
     message.className = "conversation-message conversation-" + turn.role;
     if (turn.role === "user" || turn.role === "assistant") {
       message.setAttribute("aria-label", turn.role === "user" ? "You" : this.host.agent);
-      message.append(renderConversationText(turn.text, turn.role === "assistant", this.files));
+      updateConversationMessage(
+        message,
+        renderConversationText(turn.text, turn.role === "assistant", this.files),
+      );
       if (turn.role === "user") {
         for (const image of this.images.values()) {
           if (turn.text.includes(image.path))

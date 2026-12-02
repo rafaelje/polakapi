@@ -1,12 +1,43 @@
 import { marked, type Token, type MarkedToken } from "marked";
 import type { ConversationFileLinks } from "./conversation-file-links";
 import { terminalTables } from "./conversation-tables";
-import { classifyLinkText, findAbsolutePaths, openLinkFromText } from "./terminal-links";
+import { conversationLink, linkify, markdownTarget } from "./conversation-links";
 
 export interface ConversationImage {
   name: string;
   url: string;
   path: string;
+}
+
+export function updateConversationMessage(parent: Node, content: Node): void {
+  let previous = parent.firstChild;
+  for (const child of [...content.childNodes]) {
+    if (!previous) {
+      parent.appendChild(child);
+      continue;
+    }
+    const next = previous.nextSibling;
+    if (!previous.isEqualNode(child)) {
+      if (
+        previous instanceof HTMLElement &&
+        child instanceof HTMLElement &&
+        previous.tagName === child.tagName &&
+        !previous.hasAttributes() &&
+        !child.hasAttributes() &&
+        child.tagName !== "SPAN"
+      ) {
+        updateConversationMessage(previous, child);
+      } else {
+        parent.replaceChild(child, previous);
+      }
+    }
+    previous = next;
+  }
+  while (previous) {
+    const next = previous.nextSibling;
+    parent.removeChild(previous);
+    previous = next;
+  }
 }
 
 export function imageButton(
@@ -23,33 +54,6 @@ export function imageButton(
   button.append(thumbnail);
   button.addEventListener("click", () => open(image));
   return button;
-}
-
-function linkify(text: string, files?: ConversationFileLinks): DocumentFragment {
-  const content = document.createDocumentFragment();
-  const matches = [...text.matchAll(/https?:\/\/[^\s<>"`]+/gi)].map((match) => {
-    const target = classifyLinkText(match[0]);
-    return { start: match.index, text: target?.kind === "url" ? target.url : match[0] };
-  });
-  matches.push(...findAbsolutePaths(text));
-  let offset = 0;
-  for (const match of matches.sort((a, b) => a.start - b.start || b.text.length - a.text.length)) {
-    if (match.start < offset) continue;
-    const before = text.slice(offset, match.start);
-    content.append(files?.text(before) ?? before);
-    const link = document.createElement("a");
-    link.textContent = match.text;
-    link.href = match.text;
-    link.addEventListener("click", (event) => {
-      event.preventDefault();
-      openLinkFromText(match.text);
-    });
-    content.append(link);
-    offset = match.start + match.text.length;
-  }
-  const rest = text.slice(offset);
-  content.append(files?.text(rest) ?? rest);
-  return content;
 }
 
 function tokensContent(tokens: Token[], files?: ConversationFileLinks): DocumentFragment {
@@ -91,20 +95,20 @@ function tokensContent(tokens: Token[], files?: ConversationFileLinks): Document
         break;
       case "codespan": {
         const code = document.createElement("code");
-        code.append(files?.text(token.text, true) ?? token.text);
+        code.append(linkify(token.text, files, "inline"));
         fragment.append(code);
         break;
       }
       case "code": {
         const code = document.createElement("code");
-        code.textContent = token.text;
+        code.append(linkify(token.text, undefined, "block"));
         const pre = document.createElement("pre");
         pre.append(code);
         fragment.append(pre);
         break;
       }
       case "link": {
-        const target = classifyLinkText(token.href);
+        const target = markdownTarget(token.href);
         const label = tokensContent(token.tokens);
         for (const nested of label.querySelectorAll("a")) nested.replaceWith(...nested.childNodes);
         if (!target) {
@@ -117,14 +121,7 @@ function tokensContent(tokens: Token[], files?: ConversationFileLinks): Document
           fragment.append(files?.reference(href, label) ?? label);
           break;
         }
-        const link = document.createElement("a");
-        link.append(label);
-        link.href = token.href;
-        link.onclick = (event) => {
-          event.preventDefault();
-          openLinkFromText(token.href);
-        };
-        fragment.append(link);
+        fragment.append(conversationLink(label, token.href, target));
         break;
       }
       case "image":

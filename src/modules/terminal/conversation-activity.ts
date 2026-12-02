@@ -1,4 +1,5 @@
 import { renderConversationText } from "./conversation-content";
+import { linkify } from "./conversation-links";
 import type { ConversationFileLinks } from "./conversation-file-links";
 import type { ConversationTurn } from "./conversation-screen";
 
@@ -121,7 +122,7 @@ export function activityElement(
       name.className = "conversation-activity-label";
       name.textContent = label;
       const pre = document.createElement("pre");
-      pre.textContent = text || "(empty)";
+      pre.append(linkify(text || "(empty)", undefined, "block"));
       box.append(name, pre);
     };
     if (tool?.nativeInput !== undefined) block("Input", tool.nativeInput);

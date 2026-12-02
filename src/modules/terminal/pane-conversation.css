@@ -62,7 +62,8 @@
   overflow-wrap: anywhere;
   user-select: text;
 }
-.conversation-message a {
+.conversation-message a,
+.conversation-native-preview a {
   color: var(--accent);
   text-underline-offset: 3px;
 }

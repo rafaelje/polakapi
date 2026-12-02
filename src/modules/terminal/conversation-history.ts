@@ -33,6 +33,8 @@ export class ConversationHistory {
   }
   private cursor: Cursor | null = null;
   private timer?: ReturnType<typeof setTimeout>;
+  private lastRead = 0;
+  private nextRead = 0;
   private active = false;
   private reading = false;
 
@@ -47,12 +49,27 @@ export class ConversationHistory {
     if (this.active === active) return;
     this.active = active;
     clearTimeout(this.timer);
+    this.timer = undefined;
     if (active) void this.poll();
+  }
+
+  outputChanged(): void {
+    if (!this.active || !this.timer || !this.isMounted()) return;
+    const due = Math.max(Date.now(), this.lastRead + 300);
+    if (due < this.nextRead) this.schedule(due);
+  }
+
+  private schedule(due: number): void {
+    clearTimeout(this.timer);
+    this.nextRead = due;
+    this.timer = setTimeout(() => void this.poll(), Math.max(0, due - Date.now()));
   }
 
   private async poll(): Promise<void> {
     if (this.reading) return;
     this.reading = true;
+    this.timer = undefined;
+    this.lastRead = Date.now();
     let more = false;
     try {
       if (!this.isMounted()) return;
@@ -89,7 +106,7 @@ export class ConversationHistory {
       // A transferring or closed pane can disappear during the read.
     } finally {
       this.reading = false;
-      if (this.active) this.timer = setTimeout(() => void this.poll(), more ? 0 : 1200);
+      if (this.active) this.schedule(Date.now() + (more ? 0 : 1200));
     }
   }
 }
@@ -137,33 +154,66 @@ export function withLiveTurns(
   const liveNext = live.findIndex((turn, i) => i > anchor && turn.role === "user");
   const next = liveNext < 0 ? live.length : liveNext;
   const recorded = saved.slice(user + 1);
-  if (structuredClaude && recorded.length) return saved.concat(live.slice(next));
+  const current = live.slice(anchor + 1, next);
+  const later = live.slice(next);
+  const last = recorded[recorded.length - 1];
+  if (structuredClaude && last) {
+    const reply = current[current.length - 1];
+    if (reply?.role !== "assistant") return saved.concat(later);
+    if (last.role === "assistant" && sameEvent(last, reply))
+      return saved.slice(0, -1).concat(preferLongerReply(last, reply), later);
+    // A completed message can look very different after the TUI paints its Markdown.
+    // Only append another bubble when it follows that message or an intervening tool.
+    const previous = current.slice(0, -1);
+    const followsLast = previous.some((turn) => sameEvent(last, turn));
+    if (
+      followsLast ||
+      (last.role !== "assistant" && !recorded.some((turn) => sameEvent(turn, reply)))
+    )
+      return saved.concat(reply, later);
+    return saved.concat(later);
+  }
   const hasActivity = recorded.some((turn) => turn.role === "tool" || turn.role === "reasoning");
-  const pending = live
-    .slice(anchor + 1, next)
-    .filter((turn) => !hasActivity || turn.role !== "activity");
+  const pending = current.filter((turn) => !hasActivity || turn.role !== "activity");
   const merged = saved.slice(0, user + 1);
+  let matchedLast = false;
   for (const entry of recorded) {
     const index = pending.findIndex((turn) => sameEvent(entry, turn));
     if (index >= 0) {
+      matchedLast = entry === last;
       merged.push(...pending.splice(0, index));
-      pending.shift();
+      const match = pending.shift()!;
+      merged.push(
+        entry === last && entry.role === "assistant" ? preferLongerReply(entry, match) : entry,
+      );
+    } else {
+      merged.push(entry);
     }
-    merged.push(entry);
   }
-  return merged.concat(pending, live.slice(next));
+  return last?.role === "assistant" && !last.commentary && !matchedLast
+    ? merged.concat(later)
+    : merged.concat(pending, later);
+}
+
+function plainReply(text: string): string {
+  return text
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/[*_`#]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function preferLongerReply(saved: ConversationTurn, live: ConversationTurn): ConversationTurn {
+  return live.text.length > saved.text.length && live.text.startsWith(saved.text)
+    ? { ...saved, text: live.text }
+    : saved;
 }
 
 function sameEvent(saved: ConversationTurn, live: ConversationTurn): boolean {
   if (saved.role !== live.role) return false;
   if (saved.role === "assistant" || saved.role === "reasoning") {
-    const plain = (s: string) =>
-      s
-        .replace(/[*_`#]/g, "")
-        .replace(/\s+/g, " ")
-        .trim();
-    const a = plain(live.text),
-      b = plain(saved.text);
+    const a = plainReply(live.text),
+      b = plainReply(saved.text);
     return a.startsWith(b) || b.startsWith(a);
   }
   if (saved.role === "tool") {
