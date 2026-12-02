@@ -42,7 +42,18 @@ export class TerminalViewRenderer {
     private readonly host: TerminalViewHost,
     private readonly panes: ReadonlyMap<string, TerminalPane>,
     private current: TerminalView = "grid",
-  ) {}
+  ) {
+    host.gridEl.addEventListener("keydown", (event) => {
+      if (
+        this.current !== "tabs" ||
+        !(event.target instanceof Element) ||
+        !event.target.closest(".terminal-tabs")
+      )
+        return;
+      const id = host.focusedPaneId;
+      if (id) panes.get(id)?.handleConversationShortcut(event);
+    });
+  }
 
   get view(): TerminalView {
     return this.current;
@@ -69,7 +80,10 @@ export class TerminalViewRenderer {
       layoutTerminalTabs(grid, this.panes, this.tabsOptions(), () => this.host.refit());
       return;
     }
-    for (const pane of this.panes.values()) pane.el.classList.remove(HIDDEN_TAB_CLASS);
+    for (const pane of this.panes.values()) {
+      pane.setConversationAvailable(false);
+      pane.el.classList.remove(HIDDEN_TAB_CLASS);
+    }
     layoutTerminalSplits(grid, this.host.layoutSnapshot, this.panes, {
       refit: () => this.host.refit(),
       onRatioChange: (path, ratio) => this.host.updateSplitRatio(path, ratio),

@@ -294,6 +294,7 @@ pub fn run() {
             voice_agent_reply,
             voice_speak,
             voice_control_check,
+            agent_context::conversation::claude_conversation,
             agent_context_list,
             agent_context_detail,
             agent_context_entry,

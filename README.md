@@ -173,6 +173,12 @@ Commands in a pane restored from another window's saved screen have no tracked
 block. Their block menu is unavailable; use selection Copy instead. Commands
 run after the handoff are tracked normally.
 
+### Agent conversations in Tabs
+
+Choose **Tabs** in the project view and open a **Codex** or **Claude** terminal. The tab opens in chat. Press **Enter** to send, use **Shift+Enter** for a new line, and paste a screenshot or use **+** to preview an image and include its local path in your message. Click a URL in a reply to open it in your browser.
+
+Use **⌘E** on macOS or **Ctrl+Shift+E** on Windows and Linux to switch between chat and the live terminal. The pane header also has a **Terminal** or **Chat** button. Both views use the same CLI session. Each tab keeps its own draft and view while it is open. The chat reads the terminal’s available history. When Claude saves a transcript, the chat also loads earlier turns from that specific session. For sign-in, approvals, or an unfinished terminal draft, switch to **Terminal**. **Grid** displays the original terminals.
+
 ### Search Terminal Output
 
 Press **Cmd + F** on macOS or **Ctrl + F** on Linux and Windows while a terminal

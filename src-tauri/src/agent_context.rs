@@ -1,4 +1,5 @@
 mod activity;
+pub mod conversation;
 mod identity;
 mod process;
 mod transcript;

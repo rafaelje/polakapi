@@ -74,8 +74,20 @@ export function attachTerminalDrop(deps: TerminalDropDeps): TerminalDropHandle {
     return id && id.length > 0 ? id : null;
   };
 
-  const writeToPane = (ptyId: string, text: string): void => {
-    if (text.length === 0) return;
+  const writeToPane = (pane: HTMLElement | null, text: string): void => {
+    const ptyId = ptyIdOf(pane);
+    if (!ptyId || !text) return;
+    const composer = pane?.querySelector<HTMLTextAreaElement>(
+      ".pane-conversation:not([hidden]) textarea",
+    );
+    if (composer) {
+      if (!composer.readOnly) {
+        composer.setRangeText(text, composer.selectionStart, composer.selectionEnd, "end");
+        composer.dispatchEvent(new Event("input", { bubbles: true }));
+        composer.focus();
+      }
+      return;
+    }
     void ptyWrite(ptyId, text).catch((error) => {
       console.error("ptyWrite (drop) failed", error);
     });
@@ -97,9 +109,7 @@ export function attachTerminalDrop(deps: TerminalDropDeps): TerminalDropHandle {
       case "drop": {
         const pane = paneAtPhysicalPoint(payload.position.x, payload.position.y);
         setTarget(null);
-        const ptyId = ptyIdOf(pane);
-        if (!ptyId || payload.paths.length === 0) return;
-        writeToPane(ptyId, formatPathsForShell(payload.paths));
+        writeToPane(pane, formatPathsForShell(payload.paths));
         return;
       }
     }
@@ -138,7 +148,7 @@ export function attachTerminalDrop(deps: TerminalDropDeps): TerminalDropHandle {
     const ptyId = ptyIdOf(target ?? null);
     if (!ptyId) return;
     e.preventDefault();
-    writeToPane(ptyId, text);
+    writeToPane(target ?? null, text);
   };
 
   gridEl.addEventListener("dragover", onDragOver);
