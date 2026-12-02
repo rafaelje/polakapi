@@ -52,6 +52,7 @@ describe("agent conversation projection", () => {
         { role: "assistant", text: "18 lines." },
       ],
       input: "ready",
+      footer: { access: "auto" },
     });
   });
 

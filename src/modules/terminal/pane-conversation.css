@@ -70,12 +70,18 @@
   align-self: flex-end;
   max-width: 90%;
   padding: 9px 15px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 16px 16px 3px 16px;
+  background: color-mix(in srgb, #5176ba 46%, var(--panel));
+  border: 1px solid color-mix(in srgb, #7390c6 34%, var(--border));
+  border-radius: 14px 14px 3px 14px;
 }
 .conversation-assistant {
-  align-self: stretch;
+  align-self: flex-start;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  padding: 9px 15px;
+  background: color-mix(in srgb, var(--text) 6%, var(--panel));
+  border-radius: 14px 14px 14px 3px;
 }
 .conversation-foot {
   flex: none;
@@ -230,9 +236,6 @@
   cursor: pointer;
   overflow-wrap: anywhere;
 }
-.conversation-tool-target {
-  margin-inline-start: 5px;
-}
 .conversation-activity-label {
   display: block;
   margin-top: 8px;
@@ -249,4 +252,130 @@
 }
 .conversation-tool-error {
   color: var(--danger, #e69182);
+}
+
+.conversation-group {
+  min-width: 0;
+  color: color-mix(in srgb, var(--text) 80%, var(--bg));
+}
+.conversation-group > summary {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: 550;
+  font-size: 12px;
+}
+.conversation-group > summary::marker {
+  color: color-mix(in srgb, var(--text) 65%, var(--bg));
+}
+.conversation-steps {
+  margin-top: 10px;
+  display: grid;
+  gap: 8px;
+}
+.conversation-steps > .conversation-assistant {
+  margin: 0;
+  padding: 5px 12px;
+  border-inline-start: 2px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  font-size: 13px;
+}
+.conversation-activity {
+  --activity-color: #a3bacf;
+  border-inline-start-color: color-mix(in srgb, var(--activity-color) 27%, var(--panel));
+}
+.activity-command {
+  --activity-color: #82d4b0;
+}
+.activity-file {
+  --activity-color: #9ccafa;
+}
+.activity-reasoning {
+  --activity-color: #c0a2e9;
+}
+.conversation-activity-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--text);
+  min-width: 0;
+}
+.conversation-activity-heading strong {
+  font-weight: 550;
+}
+.conversation-activity-heading svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  align-self: flex-start;
+  margin-top: 2px;
+  stroke: var(--activity-color);
+  fill: none;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.conversation-activity-heading::-webkit-details-marker {
+  display: none;
+}
+summary.conversation-activity-heading::after {
+  content: "";
+  flex: none;
+  width: 5px;
+  height: 5px;
+  align-self: center;
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  transform: rotate(-45deg);
+  opacity: 0.65;
+}
+details[open] > .conversation-activity-heading::after {
+  transform: rotate(45deg);
+}
+.conversation-activity-heading .conversation-tool-target {
+  margin: 0;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--panel);
+  color: var(--activity-color);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.conversation-tool-error {
+  font-weight: 600;
+}
+.conversation-group summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.conversation-settings {
+  margin: 8px 2px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.conversation-settings > div {
+  display: inline-flex;
+  align-items: baseline;
+  max-width: 100%;
+  gap: 5px;
+  padding: 2px 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+.conversation-settings dt {
+  color: color-mix(in srgb, var(--text) 68%, var(--bg));
+}
+.conversation-settings dd {
+  margin: 0;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.conversation-full-access dd {
+  color: #f0bb86;
 }

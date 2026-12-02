@@ -1,5 +1,6 @@
 import { invoke } from "../../shared/tauri/invoke";
 import type { ConversationTurn } from "./conversation-screen";
+import type { ConversationSettings } from "./conversation-settings";
 
 interface Cursor {
   sessionId: string;
@@ -10,11 +11,22 @@ interface Page {
   reset: boolean;
   more: boolean;
   turns: ConversationTurn[];
+  settings?: ConversationSettings;
 }
 
 export class ConversationHistory {
   private saved: ConversationTurn[] = [];
   private sourceTitle: string | null = null;
+
+  private metadata: ConversationSettings = {};
+
+  get sessionKey(): string | null {
+    return this.codexTitle ? this.codexTitle() : (this.cursor?.sessionId ?? null);
+  }
+
+  get settings(): ConversationSettings {
+    return this.codexTitle && this.codexTitle() !== this.sourceTitle ? {} : this.metadata;
+  }
 
   get turns(): ConversationTurn[] {
     return this.codexTitle && this.codexTitle() !== this.sourceTitle ? [] : this.saved;
@@ -49,6 +61,7 @@ export class ConversationHistory {
         this.sourceTitle = title;
         this.cursor = null;
         this.saved = [];
+        this.metadata = {};
       }
       if (this.codexTitle && !title) return;
       const page = await invoke<Page | null>(
@@ -59,13 +72,17 @@ export class ConversationHistory {
       if ((this.codexTitle?.() ?? null) !== title) return;
       if (page) {
         this.cursor = page.cursor;
+        const hasSettings = !!page.settings && Object.keys(page.settings).length > 0;
+        if (page.reset || hasSettings)
+          this.metadata = { ...(page.reset ? {} : this.metadata), ...page.settings };
         if (page.reset || page.turns.length)
           this.saved = appendConversationEvents(page.reset ? [] : this.saved, page.turns);
         more = page.more;
-        if (this.active && (page.reset || page.turns.length)) this.changed();
+        if (this.active && (page.reset || page.turns.length || hasSettings)) this.changed();
       } else if (this.cursor) {
         this.cursor = null;
         this.saved = [];
+        this.metadata = {};
         if (this.active) this.changed();
       }
     } catch {

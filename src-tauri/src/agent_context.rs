@@ -2,6 +2,7 @@ mod activity;
 pub mod conversation;
 mod conversation_codex;
 mod conversation_events;
+mod conversation_settings;
 mod identity;
 mod process;
 mod transcript;

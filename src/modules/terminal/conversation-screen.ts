@@ -1,5 +1,7 @@
 import type { Terminal } from "@xterm/xterm";
 
+import { bannerSettings, footerSettings, type ConversationSettings } from "./conversation-settings";
+
 export type ConversationAgent = "codex" | "claude";
 export interface ConversationTurn {
   role: "user" | "assistant" | "tool" | "reasoning" | "activity" | "tool-result";
@@ -8,10 +10,13 @@ export interface ConversationTurn {
   output?: string;
   callId?: string;
   failed?: boolean;
+  commentary?: boolean;
 }
 export interface ConversationScreen {
   turns: ConversationTurn[];
   working?: boolean;
+  banner?: ConversationSettings;
+  footer?: ConversationSettings;
   input: "ready" | "terminal-draft" | "unavailable";
 }
 
@@ -215,6 +220,18 @@ export function projectConversation(
     (!text || placeholder) && !continuation && !(cursorRow === box.prompt && cursorX > markerEnd)
       ? "ready"
       : "terminal-draft";
+  const header = history.slice(0, 10).map((row) => row.text);
+  const firstMessage = header.findIndex((line) => marker.test(line) || bullet.test(line));
+  const banner = bannerSettings(agent, firstMessage < 0 ? header : header.slice(0, firstMessage));
+  const below = agent === "codex" && input === "terminal-draft" ? [] : rows.slice(box.prompt + 1);
+  const rule = agent === "claude" ? below.findIndex((row) => RULE.test(row.text)) : -1;
+  const footer = footerSettings(
+    agent,
+    below
+      .slice(rule + 1)
+      .filter((row) => !row.wrapped)
+      .map((row) => row.text),
+  );
   const messages = turns.filter((turn) => turn.text.trim().length > 0);
   return {
     turns: viewport
@@ -224,6 +241,8 @@ export function projectConversation(
         : messages,
     input,
     ...(working ? { working } : {}),
+    ...(Object.keys(banner).length && { banner }),
+    ...(Object.keys(footer).length && { footer }),
   };
 }
 

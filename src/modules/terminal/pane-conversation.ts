@@ -1,3 +1,5 @@
+import { ConversationTimeline } from "./conversation-timeline";
+import { ConversationSettingsBar } from "./conversation-settings";
 import { activityElement } from "./conversation-activity";
 import { ConversationHistory, withLiveTurns } from "./conversation-history";
 import type { Terminal } from "@xterm/xterm";
@@ -39,14 +41,14 @@ export class PaneConversation {
   private readonly toggle = document.createElement("button");
   private readonly history: HTMLElement;
   private readonly greeting: HTMLElement;
-  private readonly list: HTMLElement;
+  private readonly timeline: ConversationTimeline;
+  private readonly settings = new ConversationSettingsBar();
   private readonly input: HTMLTextAreaElement;
   private readonly submit: HTMLButtonElement;
   private readonly status: HTMLElement;
   private readonly attachments: HTMLElement;
   private readonly dialog: HTMLDialogElement;
   private readonly mac = isMacPlatform();
-  private turns: ConversationTurn[] = [];
   private readonly saved: ConversationHistory;
   private live: ConversationTurn[] = [];
   private readonly viewport = new ConversationViewport();
@@ -94,7 +96,11 @@ export class PaneConversation {
     this.greeting = this.view.querySelector("h2")!;
     const logo = cliLogo(host.agent, 24);
     if (logo) this.greeting.prepend(logo);
-    this.list = this.view.querySelector(".conversation-turns")!;
+    this.timeline = new ConversationTimeline(
+      this.view.querySelector(".conversation-turns")!,
+      (turn) => this.renderTurn(turn),
+    );
+    this.view.querySelector(".conversation-compose")!.after(this.settings.el);
     this.attachments = this.view.querySelector(".conversation-attachments")!;
     this.input = this.view.querySelector("textarea")!;
     this.submit = this.view.querySelector(".conversation-send")!;
@@ -228,55 +234,28 @@ export class PaneConversation {
     this.updateSend();
     const follow =
       this.history.scrollHeight - this.history.scrollTop - this.history.clientHeight < 64;
-    let changed = false;
-    for (let i = 0; i < turns.length; i++) {
-      const turn = turns[i],
-        previous = this.turns[i];
-      if (
-        previous &&
-        previous.role === turn.role &&
-        previous.text === turn.text &&
-        previous.detail === turn.detail &&
-        previous.output === turn.output &&
-        previous.failed === turn.failed &&
-        previous.callId === turn.callId
-      )
-        continue;
-      changed = true;
-      const existing = this.list.children[i];
-      const message = document.createElement("article");
-      message.className = "conversation-message conversation-" + turn.role;
-      if (turn.role === "user" || turn.role === "assistant") {
-        message.setAttribute("aria-label", turn.role === "user" ? "You" : this.host.agent);
-        message.append(renderConversationText(turn.text, turn.role === "assistant"));
-      } else {
-        const activity = activityElement(turn);
-        const disclosure = existing?.querySelector("details");
-        if (
-          disclosure &&
-          activity instanceof HTMLDetailsElement &&
-          previous?.role === turn.role &&
-          (turn.callId ? turn.callId === previous.callId : previous.text === turn.text)
-        )
-          activity.open = disclosure.open;
-        message.append(activity);
-      }
+    this.settings.update({ ...screen.banner, ...this.saved.settings, ...screen.footer });
+    const changed = this.timeline.update(turns, !!screen.working, this.saved.sessionKey);
+    this.greeting.hidden = !!turns.length;
+    if (follow && changed) this.history.scrollTop = this.history.scrollHeight;
+  }
+
+  private renderTurn(turn: ConversationTurn): HTMLElement {
+    const message = document.createElement("article");
+    message.className = "conversation-message conversation-" + turn.role;
+    if (turn.role === "user" || turn.role === "assistant") {
+      message.setAttribute("aria-label", turn.role === "user" ? "You" : this.host.agent);
+      message.append(renderConversationText(turn.text, turn.role === "assistant"));
       if (turn.role === "user") {
         for (const image of this.images.values()) {
           if (turn.text.includes(image.path))
             message.append(imageButton(image, (item) => this.preview(item)));
         }
       }
-      if (existing) existing.replaceWith(message);
-      else this.list.append(message);
+    } else {
+      message.append(activityElement(turn));
     }
-    while (this.list.children.length > turns.length) {
-      this.list.lastElementChild!.remove();
-      changed = true;
-    }
-    this.turns = turns;
-    this.greeting.hidden = !!turns.length;
-    if (follow && changed) this.history.scrollTop = this.history.scrollHeight;
+    return message;
   }
 
   private updateDraft(): void {

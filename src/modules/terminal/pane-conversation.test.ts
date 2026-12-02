@@ -128,7 +128,10 @@ describe("tab conversations", () => {
   });
 
   it("shows published reasoning and expandable tool inputs, output and errors", () => {
-    const thought = activityElement({ role: "reasoning", text: "**Checking the note**" });
+    const thought = activityElement({
+      role: "reasoning",
+      text: "**Checking the note**\n\nReading the file.",
+    });
     expect(thought.hasAttribute("open")).toBe(true);
     expect(thought.querySelector("strong")?.textContent).toBe("Checking the note");
     const tool = activityElement({

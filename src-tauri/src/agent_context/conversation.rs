@@ -10,6 +10,7 @@ use tauri::State;
 use super::{
     conversation_codex,
     conversation_events::{self, Message},
+    conversation_settings::Settings,
 };
 use crate::{db::Db, platform_command, pty::PtyStore};
 
@@ -28,6 +29,7 @@ pub struct Page {
     reset: bool,
     more: bool,
     turns: Vec<Message>,
+    settings: Settings,
 }
 
 #[derive(Deserialize)]
@@ -106,6 +108,7 @@ fn read_page(path: &Path, session_id: String, cursor: Option<Cursor>, codex: boo
     let mut input = BufReader::new(file);
     let mut offset = start;
     let mut turns = Vec::new();
+    let mut settings = Settings::default();
     let mut line = Vec::new();
     while offset < length && offset - start < 1024 * 1024 {
         line.clear();
@@ -128,6 +131,7 @@ fn read_page(path: &Path, session_id: String, cursor: Option<Cursor>, codex: boo
         }
         offset += bytes;
         if let Ok(record) = serde_json::from_slice::<Value>(&line) {
+            settings.observe(&record, codex);
             if codex {
                 conversation_events::codex(&record, &mut turns, &mut user_event);
             } else {
@@ -144,6 +148,7 @@ fn read_page(path: &Path, session_id: String, cursor: Option<Cursor>, codex: boo
             user_event,
         },
         turns,
+        settings,
     })
 }
 

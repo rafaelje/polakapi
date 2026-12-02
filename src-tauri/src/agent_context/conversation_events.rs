@@ -12,6 +12,8 @@ pub struct Message {
     pub call_id: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub failed: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub commentary: bool,
 }
 
 impl Message {
@@ -22,6 +24,7 @@ impl Message {
             detail: None,
             call_id: None,
             failed: false,
+            commentary: false,
         }
     }
 }
@@ -206,7 +209,9 @@ pub(super) fn codex(record: &Value, out: &mut Vec<Message>, user_event: &mut Opt
             // User-role records also carry injected environment and project instructions.
             // Use the visible user event instead; assistant commentary and replies come from messages.
             if item["role"] == "assistant" {
-                out.push(Message::new("assistant", &text));
+                let mut message = Message::new("assistant", &text);
+                message.commentary = item["phase"] == "commentary";
+                out.push(message);
             }
         }
         _ => {}
