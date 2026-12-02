@@ -104,7 +104,7 @@ it("gives Claude, structured Codex, and native Codex commands the same collapsed
     },
     { role: "tool", text: "Ran " + command, detail: "main" },
   ] as const;
-  const boxes = tools.map(activityElement);
+  const boxes = tools.map((turn) => activityElement(turn));
   for (const box of boxes) {
     expect(box.className).toBe("conversation-activity activity-command");
     expect(box.querySelector("summary strong")?.textContent).toBe("Ran " + command);

@@ -1,4 +1,5 @@
 import { renderConversationText } from "./conversation-content";
+import type { ConversationFileLinks } from "./conversation-file-links";
 import type { ConversationTurn } from "./conversation-screen";
 
 const icons = {
@@ -67,7 +68,10 @@ function describeTool(turn: ConversationTurn) {
   };
 }
 
-export function activityElement(turn: ConversationTurn): HTMLElement {
+export function activityElement(
+  turn: ConversationTurn,
+  files?: ConversationFileLinks,
+): HTMLElement {
   const tool = turn.role === "tool" ? describeTool(turn) : undefined;
   const reasoning = turn.role === "reasoning";
   const kind = tool?.kind ?? (reasoning ? "reasoning" : "activity");
@@ -109,7 +113,7 @@ export function activityElement(turn: ConversationTurn): HTMLElement {
     (box as HTMLDetailsElement).open = true;
     const body = document.createElement("div");
     body.className = "conversation-reasoning-text";
-    body.append(renderConversationText(bodyText, true));
+    body.append(renderConversationText(bodyText, true, files));
     box.append(body);
   } else {
     const block = (label: string, text: string) => {

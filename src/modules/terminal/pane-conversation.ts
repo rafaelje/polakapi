@@ -7,6 +7,7 @@ import {
   type ConversationSettings,
 } from "./conversation-settings";
 import { activityElement } from "./conversation-activity";
+import { ConversationFileLinks } from "./conversation-file-links";
 import { ConversationHistory, withLiveTurns } from "./conversation-history";
 import type { Terminal } from "@xterm/xterm";
 import { cliLogo } from "../../shared/cli-logos";
@@ -48,6 +49,7 @@ export class PaneConversation {
   private readonly history: HTMLElement;
   private readonly greeting: HTMLElement;
   private readonly timeline: ConversationTimeline;
+  private readonly files: ConversationFileLinks;
   private readonly nativePreview = document.createElement("pre");
   private readonly permission: ConversationPermission;
   private defaults: ConversationSettings = {};
@@ -73,6 +75,7 @@ export class PaneConversation {
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly host: ConversationHost) {
+    this.files = new ConversationFileLinks(host.ptyId);
     this.saved = new ConversationHistory(
       host.ptyId,
       () => this.changed(),
@@ -302,7 +305,7 @@ export class PaneConversation {
     message.className = "conversation-message conversation-" + turn.role;
     if (turn.role === "user" || turn.role === "assistant") {
       message.setAttribute("aria-label", turn.role === "user" ? "You" : this.host.agent);
-      message.append(renderConversationText(turn.text, turn.role === "assistant"));
+      message.append(renderConversationText(turn.text, turn.role === "assistant", this.files));
       if (turn.role === "user") {
         for (const image of this.images.values()) {
           if (turn.text.includes(image.path))
@@ -310,7 +313,7 @@ export class PaneConversation {
         }
       }
     } else {
-      message.append(activityElement(turn));
+      message.append(activityElement(turn, this.files));
     }
     return message;
   }

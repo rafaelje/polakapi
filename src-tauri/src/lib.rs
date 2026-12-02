@@ -296,6 +296,7 @@ pub fn run() {
             voice_control_check,
             agent_context::conversation::agent_conversation,
             agent_context::conversation_defaults::agent_conversation_defaults,
+            agent_context::conversation_files::conversation_file_links,
             agent_context_list,
             agent_context_detail,
             agent_context_entry,

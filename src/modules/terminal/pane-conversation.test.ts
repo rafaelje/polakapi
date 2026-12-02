@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Terminal } from "@xterm/xterm";
+import { invoke } from "../../shared/tauri/invoke";
 import { PaneConversation } from "./pane-conversation";
 import { activityElement } from "./conversation-activity";
 import { renderConversationText } from "./conversation-content";
@@ -34,13 +35,14 @@ async function fixture(
   body.append(native);
   document.body.append(pane);
   vi.spyOn(term, "focus").mockImplementation(() => native.focus());
+  const ptyId = crypto.randomUUID();
   const chat = new PaneConversation({
     pane,
     menu,
     body,
     term,
     agent,
-    ptyId: crypto.randomUUID(),
+    ptyId,
     write,
   });
   dispose.push(() => {
@@ -63,10 +65,76 @@ async function fixture(
     target.dispatchEvent(e);
     return e;
   };
-  return { pane, body, chat, native, input, write, type, key, term };
+  return { pane, body, chat, native, input, write, type, key, term, ptyId };
 }
 
 describe("tab conversations", () => {
+  it.each(["claude", "codex"] as const)(
+    "opens verified project files from a %s conversation",
+    async (agent) => {
+      const file = "/project/bin/review.js";
+      const link = { path: file, href: "file:///project/bin/review.js" };
+      const message = [
+        "| File | Purpose |",
+        "| --- | --- |",
+        "| `bin/review.js` | Runs the review. |",
+        "",
+        "Also see bin/review.js, [the **entry point**](./bin/review.js), and `missing.ts`.",
+        "",
+        "```sh",
+        "cat bin/review.js",
+        "```",
+      ].join("\n");
+      const rpc = vi.mocked(invoke).mockClear();
+      const previous = rpc.getMockImplementation();
+      rpc.mockImplementation((command) => {
+        if (command === "agent_conversation")
+          return Promise.resolve({
+            cursor: { sessionId: "fixture", offset: 42 },
+            reset: true,
+            more: false,
+            turns: [
+              { role: "user", text: "First?" },
+              { role: "assistant", text: message },
+            ],
+          });
+        if (command === "conversation_file_links")
+          return Promise.resolve({ "bin/review.js": link, "./bin/review.js": link });
+        return Promise.resolve(null);
+      });
+      try {
+        const f = await fixture(agent);
+        await vi.waitFor(() =>
+          expect(f.pane.querySelector("td code a")?.textContent).toBe("bin/review.js"),
+        );
+        const reply = f.pane.querySelector("td")!.closest("article")!;
+        expect([...reply.querySelectorAll("a")].map((a) => a.textContent)).toEqual([
+          "bin/review.js",
+          "bin/review.js",
+          "the entry point",
+        ]);
+        expect(reply.querySelector("a strong")?.textContent).toBe("entry point");
+        expect(reply.querySelector("td a")?.getAttribute("href")).toBe(link.href);
+        expect(reply.querySelector("pre a")).toBeNull();
+        expect(reply.textContent).toContain("missing.ts");
+        expect(rpc).toHaveBeenCalledWith(
+          "conversation_file_links",
+          {
+            ptyId: f.ptyId,
+            paths: ["bin/review.js", "./bin/review.js", "missing.ts"],
+          },
+          { toastOnError: false },
+        );
+        reply.querySelector("a")!.click();
+        await vi.waitFor(() =>
+          expect(rpc).toHaveBeenCalledWith("open_local_path", { path: file, editor: null }),
+        );
+      } finally {
+        if (previous) rpc.mockImplementation(previous);
+      }
+    },
+  );
+
   it.each(["claude", "codex"] as const)(
     "toggles %s in both directions with focus and draft intact",
     async (agent) => {
