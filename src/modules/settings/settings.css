@@ -247,8 +247,11 @@ select {
     background: #e9ebed;
     border-color: #d1d4d6;
   }
-  .selected {
+  .settings-nav-item.selected {
     background: #d1d5d9;
+  }
+  .settings-nav-item:hover {
+    background: #e0e4e7;
   }
   .settings-group {
     background: #fff;

@@ -10,7 +10,7 @@ import {
   type CodexRateLimits,
   type CodexRateWindow,
   type CursorSummary,
-  type GeminiSummary,
+  type AntigravitySummary,
   type UsageReport,
 } from "./types";
 
@@ -230,19 +230,19 @@ export function cursorPlanCard(report: UsageReport): HTMLElement {
   return card;
 }
 
-export function geminiPlanCard(report: UsageReport): HTMLElement {
+export function antigravityPlanCard(report: UsageReport): HTMLElement {
   const card = document.createElement("div");
-  card.className = "usage-plan-card usage-plan-gemini";
+  card.className = "usage-plan-card usage-plan-antigravity";
 
-  const summary = report.geminiSummary;
+  const summary = report.antigravitySummary;
   const head = document.createElement("div");
   head.className = "usage-plan-head";
   const label = document.createElement("div");
   label.className = "usage-plan-label";
-  setCliLabel(label, "gemini", "Gemini CLI — plan quota");
+  setCliLabel(label, "agy", "Antigravity CLI — plan quota");
   const badge = document.createElement("span");
   badge.className = "usage-plan-badge";
-  badge.textContent = geminiTierLabel(summary);
+  badge.textContent = antigravityTierLabel(summary);
   head.append(label, badge);
   card.append(head);
 
@@ -250,39 +250,46 @@ export function geminiPlanCard(report: UsageReport): HTMLElement {
     const empty = document.createElement("div");
     empty.className = "usage-plan-empty";
     empty.textContent =
-      summary?.message ?? "No Gemini login found — run `gemini` and sign in with Google.";
+      summary?.message ?? "No Antigravity login found — run `agy` and sign in with Google.";
     card.append(empty);
     return card;
   }
 
-  summary.models.forEach((model, index) => {
+  summary.windows.forEach((model, index) => {
+    if (model.usedPercent === null) {
+      const unknown = document.createElement("div");
+      unknown.className = "usage-plan-empty";
+      unknown.textContent = `${model.label}: quota unknown`;
+      card.append(unknown);
+      return;
+    }
     card.append(
       authoritativeWindowRow(
-        model.modelId,
-        { usedPercent: model.usedPercent, resetsAt: model.resetsAt },
+        model.label,
+        { usedPercent: model.usedPercent ?? 0, resetsAt: model.resetsAt },
         report.nowSeconds,
-        geminiCountdownRole(index),
-        "usage-bar-gemini",
+        antigravityCountdownRole(index),
+        "usage-bar-antigravity",
       ),
     );
   });
 
   const note = document.createElement("div");
   note.className = "usage-plan-note";
-  note.textContent = "Live from the Gemini Code Assist quota API.";
+  note.textContent = "Live from agy usage --json.";
   card.append(note);
 
   return card;
 }
 
 /** Role prefix for the per-model countdowns; the panel ticks `${role}-countdown`. */
-export function geminiCountdownRole(index: number): string {
-  return `gemini-model-${index}`;
+export function antigravityCountdownRole(index: number): string {
+  return `antigravity-model-${index}`;
 }
 
-function geminiTierLabel(summary: GeminiSummary | null): string {
+function antigravityTierLabel(summary: AntigravitySummary | null): string {
   if (!summary?.tier) return summary?.available === false ? "unavailable" : "unknown";
-  return summary.tier.replace(/^Gemini Code Assist\s*/i, "") || summary.tier;
+  return summary.tier.replace(/^Google AI\s*/i, "") || summary.tier;
 }
 
 function cursorPlanLabel(summary: CursorSummary | null): string {

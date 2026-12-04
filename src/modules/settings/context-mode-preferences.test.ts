@@ -20,7 +20,7 @@ describe("normalizeContextMode", () => {
   it("keeps valid values", () => {
     const stored: ContextModePreferences = {
       enabled: true,
-      clis: { claude: false, codex: true, opencode: true, cursor: false },
+      clis: { claude: false, codex: true, opencode: true, cursor: false, agy: true },
       storage: "project",
       promoteAfterSources: 5,
       bypassKb: 2,
@@ -70,6 +70,7 @@ describe("contextModeDefaults", () => {
       codex: false,
       opencode: false,
       cursor: false,
+      agy: false,
     });
   });
 });

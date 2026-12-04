@@ -248,10 +248,10 @@ fn recognizes_each_agent_cli_however_it_was_installed() {
     );
     assert_eq!(
         cli(
-            "node",
-            &["node", "/lib/node_modules/@google/gemini-cli/dist/index.js"]
+            "antigravity",
+            &["/home/tester/.local/bin/agy", "--continue"]
         ),
-        Some("gemini")
+        Some("agy")
     );
     assert_eq!(cli("cursor-agent", &["cursor-agent"]), Some("cursor-agent"));
     assert_eq!(cli("node", &["node", "/repo/codex/notes.txt"]), None);

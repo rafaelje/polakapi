@@ -1,9 +1,16 @@
 import { cliLogo } from "../../shared/cli-logos";
 import { invoke } from "../../shared/tauri/invoke";
+import {
+  loadUsageVisibility,
+  normalizeUsageVisibility,
+  watchUsageVisibility,
+  USAGE_PROVIDERS,
+  type UsageVisibility,
+} from "../settings/usage-preferences";
 import { loadLayout } from "../../shared/persistence/store";
 import { claudePlan, type ClaudePlanTier, type CodexRateWindow, type UsageReport } from "./types";
 
-// Brand-marked chips pinned to the toolbar (Claude, Codex, Cursor, Gemini):
+// Brand-marked chips pinned to the toolbar (Claude, Codex, Cursor, Antigravity):
 // brand logo + a thin progress bar + inline text "58% 5h · 41% wk". Reads
 // the same `usage_summary` command as the panel and polls every REFRESH_MS
 // while the window is visible. Clicking a chip triggers an on-demand
@@ -85,7 +92,7 @@ export function mountUsageToolbar(opts: UsageToolbarOptions): UsageToolbarHandle
     claude.root.classList.toggle("usage-chip-busy", busy);
     codex.root.classList.toggle("usage-chip-busy", busy);
     cursor.root.classList.toggle("usage-chip-busy", busy);
-    gemini.root.classList.toggle("usage-chip-busy", busy);
+    agy.root.classList.toggle("usage-chip-busy", busy);
   };
 
   const onChipClick = (): void => {
@@ -94,8 +101,40 @@ export function mountUsageToolbar(opts: UsageToolbarOptions): UsageToolbarHandle
   const claude = createChip(host, "claude", onChipClick);
   const codex = createChip(host, "codex", onChipClick);
   const cursor = createChip(host, "cursor", onChipClick);
-  const gemini = createChip(host, "gemini", onChipClick);
-  const chips = (): Chips => ({ claude, codex, cursor, gemini });
+  const agy = createChip(host, "agy", onChipClick);
+  const chips = (): Chips => ({ claude, codex, cursor, agy });
+
+  let unlistenVisibility: (() => void) | undefined;
+  let visibilityChanged = false;
+  const applyVisibility = (visibility: UsageVisibility): void => {
+    for (const [id] of USAGE_PROVIDERS) {
+      chips()[id].root.hidden = !visibility[id];
+    }
+    host.hidden = !Object.values(visibility).some(Boolean);
+  };
+  for (const [id] of USAGE_PROVIDERS) chips()[id].root.hidden = true;
+  void watchUsageVisibility((visibility) => {
+    if (disposed) return;
+    visibilityChanged = true;
+    applyVisibility(visibility);
+  })
+    .then(async (unlisten) => {
+      if (disposed) {
+        unlisten();
+        return;
+      }
+      unlistenVisibility = unlisten;
+      try {
+        const visibility = await loadUsageVisibility();
+        if (!disposed && !visibilityChanged) applyVisibility(visibility);
+      } catch {
+        if (!disposed && !visibilityChanged) applyVisibility(normalizeUsageVisibility(null));
+      }
+    })
+    .catch(async () => {
+      const visibility = await loadUsageVisibility().catch(() => normalizeUsageVisibility(null));
+      if (!disposed && !visibilityChanged) applyVisibility(visibility);
+    });
 
   const startTimer = (): void => {
     if (timer !== null) return;
@@ -122,6 +161,7 @@ export function mountUsageToolbar(opts: UsageToolbarOptions): UsageToolbarHandle
         timer = null;
       }
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      unlistenVisibility?.();
       host.replaceChildren();
     },
   };
@@ -129,7 +169,7 @@ export function mountUsageToolbar(opts: UsageToolbarOptions): UsageToolbarHandle
 
 function createChip(
   host: HTMLElement,
-  provider: "claude" | "codex" | "cursor" | "gemini",
+  provider: "claude" | "codex" | "cursor" | "agy",
   onClick: () => void,
 ): ChipHandle {
   const root = document.createElement("button");
@@ -202,7 +242,7 @@ interface Chips {
   claude: ChipHandle;
   codex: ChipHandle;
   cursor: ChipHandle;
-  gemini: ChipHandle;
+  agy: ChipHandle;
 }
 
 function render(chips: Chips, report: UsageReport, planTier: ClaudePlanTier): void {
@@ -210,7 +250,7 @@ function render(chips: Chips, report: UsageReport, planTier: ClaudePlanTier): vo
     [chips.claude, pickClaude(report, planTier)],
     [chips.codex, pickCodex(report)],
     [chips.cursor, pickCursor(report)],
-    [chips.gemini, pickGemini(report)],
+    [chips.agy, pickAntigravity(report)],
   ];
   for (const [chip, pick] of picks) chip.setState(pick.state, pick.tooltip);
 }
@@ -289,20 +329,20 @@ function pickCursor(report: UsageReport): Pick {
   };
 }
 
-function pickGemini(report: UsageReport): Pick {
-  const summary = report.geminiSummary;
-  // Models are sorted most used first, so the first one is the limit that bites.
-  const top = summary?.available ? summary.models[0] : undefined;
-  if (!top) {
-    return {
-      state: { session: null, weekly: null, layout: "weekly-only", weeklyUnit: "day" },
-      tooltip: `Gemini — ${summary?.message ?? "no plan data yet"}`,
-    };
-  }
-  const suffix = top.resetsAt ? resetSuffix(top.resetsAt, report.nowSeconds) : null;
+function pickAntigravity(report: UsageReport): Pick {
+  const summary = report.antigravitySummary;
+  const windows = summary?.available ? summary.windows : [];
+  const mostUsed = (kind: string): number | null => {
+    const values = windows.filter((window) => window.kind === kind && window.usedPercent !== null);
+    return values.length ? Math.max(...values.map((window) => window.usedPercent!)) : null;
+  };
+  const session = mostUsed("5h");
+  const weekly = mostUsed("weekly");
   return {
-    state: { session: null, weekly: top.usedPercent, layout: "weekly-only", weeklyUnit: "day" },
-    tooltip: `Gemini · ${top.modelId} ${fmt(top.usedPercent)}` + (suffix ? ` · ${suffix}` : ""),
+    state: { session, weekly, layout: "session-and-weekly" },
+    tooltip: summary?.available
+      ? `Antigravity · most used quota · 5h ${fmt(session)} · weekly ${fmt(weekly)}`
+      : `Antigravity — ${summary?.message ?? "run agy and sign in to view quota"}`,
   };
 }
 

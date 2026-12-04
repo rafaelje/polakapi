@@ -18,6 +18,12 @@ vi.mock("./notifications", () => ({
   deliverNotification: vi.fn().mockResolvedValue(undefined),
   runNotificationCommand: vi.fn().mockResolvedValue(undefined),
 }));
+vi.mock("./telegram-section", () => ({
+  mountTelegramSection: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock("./voice-control-section", () => ({
+  mountVoiceControlSection: vi.fn().mockResolvedValue(undefined),
+}));
 // The Context Mode section reads its own store; without this the real plugin
 // would run in jsdom and take the whole settings window down.
 vi.mock("@tauri-apps/plugin-store", () => ({

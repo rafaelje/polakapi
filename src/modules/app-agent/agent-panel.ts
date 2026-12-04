@@ -146,7 +146,7 @@ export function mountAgentPanel(host: HTMLElement, opts: AgentPanelOptions): Age
     startBtn.disabled = installed.length === 0;
     if (installed.length === 0) {
       setStatus(
-        "No agent CLI found on PATH (claude, codex, cursor-agent, gemini, opencode).",
+        "No agent CLI found on PATH (claude, codex, cursor-agent, agy, opencode).",
         "error",
       );
     }
