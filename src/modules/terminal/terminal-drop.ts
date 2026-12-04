@@ -1,6 +1,6 @@
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import { ptyWrite } from "./pty-client";
+import { dropIntoPane, insertIntoPane } from "./pane-input";
 
 const DROP_TARGET_CLASS = "pane-drop-target";
 
@@ -74,9 +74,10 @@ export function attachTerminalDrop(deps: TerminalDropDeps): TerminalDropHandle {
     return id && id.length > 0 ? id : null;
   };
 
-  const writeToPane = (ptyId: string, text: string): void => {
-    if (text.length === 0) return;
-    void ptyWrite(ptyId, text).catch((error) => {
+  const writeToPane = (pane: HTMLElement | null, text: string): void => {
+    const ptyId = ptyIdOf(pane);
+    if (!ptyId || !text) return;
+    void insertIntoPane(pane, ptyId, text).catch((error) => {
       console.error("ptyWrite (drop) failed", error);
     });
   };
@@ -99,7 +100,11 @@ export function attachTerminalDrop(deps: TerminalDropDeps): TerminalDropHandle {
         setTarget(null);
         const ptyId = ptyIdOf(pane);
         if (!ptyId || payload.paths.length === 0) return;
-        writeToPane(ptyId, formatPathsForShell(payload.paths));
+        void dropIntoPane(pane, ptyId, payload.paths, formatPathsForShell(payload.paths)).catch(
+          (error) => {
+            console.error("ptyWrite (drop) failed", error);
+          },
+        );
         return;
       }
     }
@@ -138,7 +143,7 @@ export function attachTerminalDrop(deps: TerminalDropDeps): TerminalDropHandle {
     const ptyId = ptyIdOf(target ?? null);
     if (!ptyId) return;
     e.preventDefault();
-    writeToPane(ptyId, text);
+    writeToPane(target ?? null, text);
   };
 
   gridEl.addEventListener("dragover", onDragOver);

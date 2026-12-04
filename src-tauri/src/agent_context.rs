@@ -1,4 +1,10 @@
 mod activity;
+pub mod conversation;
+mod conversation_codex;
+pub mod conversation_defaults;
+mod conversation_events;
+pub mod conversation_files;
+mod conversation_settings;
 mod identity;
 mod process;
 mod transcript;

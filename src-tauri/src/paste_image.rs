@@ -153,9 +153,71 @@ pub fn save_pasted_image(request: Request<'_>) -> Result<String, String> {
     Ok(path.to_string_lossy().to_string())
 }
 
+fn dropped_image(path: &Path) -> Result<Vec<u8>, String> {
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if !matches!(
+        extension.as_str(),
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff" | "svg"
+    ) {
+        return Err(format!("{} is not an image", path.display()));
+    }
+    let metadata =
+        std::fs::metadata(path).map_err(|e| format!("could not read {}: {e}", path.display()))?;
+    if !metadata.is_file() || metadata.len() == 0 || metadata.len() > MAX_IMAGE_BYTES as u64 {
+        return Err(format!("{} is empty or larger than 64 MiB", path.display()));
+    }
+    std::fs::read(path).map_err(|e| format!("could not read {}: {e}", path.display()))
+}
+
+#[tauri::command]
+pub fn read_dropped_image(path: String) -> Result<tauri::ipc::Response, String> {
+    dropped_image(Path::new(&path)).map(tauri::ipc::Response::new)
+}
+
+const MAX_PREVIEW_HTML_BYTES: u64 = 4 * 1024 * 1024;
+
+fn preview_html(path: &Path) -> Result<String, String> {
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if !matches!(extension.as_str(), "html" | "htm") {
+        return Err(format!("{} is not an HTML file", path.display()));
+    }
+    let metadata =
+        std::fs::metadata(path).map_err(|e| format!("could not read {}: {e}", path.display()))?;
+    if !metadata.is_file() || metadata.len() == 0 || metadata.len() > MAX_PREVIEW_HTML_BYTES {
+        return Err(format!("{} is empty or larger than 4 MiB", path.display()));
+    }
+    std::fs::read_to_string(path).map_err(|e| format!("could not read {}: {e}", path.display()))
+}
+
+#[tauri::command]
+pub fn read_preview_html(path: String) -> Result<String, String> {
+    preview_html(Path::new(&path))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_only_html_files_for_previews() {
+        let tmp = tempfile::tempdir().unwrap();
+        let page = tmp.path().join("diagram.html");
+        std::fs::write(&page, "<svg viewBox=\"0 0 400 200\"></svg>").unwrap();
+        let notes = tmp.path().join("notes.txt");
+        std::fs::write(&notes, "secret").unwrap();
+
+        assert!(preview_html(&page).unwrap().contains("<svg"));
+        assert!(preview_html(&notes).is_err());
+        assert!(preview_html(&tmp.path().join("missing.html")).is_err());
+    }
 
     #[test]
     fn maps_common_image_mimes_and_ignores_parameters() {
@@ -179,6 +241,19 @@ mod tests {
         assert_eq!(first.extension().and_then(|e| e.to_str()), Some("png"));
         assert_eq!(std::fs::read(&first).unwrap(), b"png-bytes");
         assert_eq!(std::fs::read(&second).unwrap(), b"other");
+    }
+
+    #[test]
+    fn reads_only_dropped_image_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let image = tmp.path().join("shot.PNG");
+        std::fs::write(&image, b"png").unwrap();
+        assert_eq!(dropped_image(&image).unwrap(), b"png");
+        let text = tmp.path().join("notes.txt");
+        std::fs::write(&text, b"secret").unwrap();
+        assert!(dropped_image(&text).is_err());
+        assert!(dropped_image(tmp.path()).is_err());
+        assert!(dropped_image(&tmp.path().join("missing.png")).is_err());
     }
 
     #[test]

@@ -11,6 +11,7 @@ use crate::platform_command;
 use crate::pty_activity::{ai_cli_basename, AgentPane};
 use crate::shell_integration;
 
+mod codex_tui;
 mod environment;
 mod output;
 mod owners;
@@ -53,6 +54,7 @@ pub struct PtySession {
     /// `None` for plain shells, which is what lets `agent_panes` filter them out
     /// without the frontend having to say which pane is which.
     pub cli: Option<String>,
+    pub launch_args: Vec<String>,
     /// Working directory the process was actually spawned in, after falling
     /// back to the default when the request carried none.
     pub cwd: Option<String>,
@@ -188,7 +190,10 @@ pub fn spawn_session(
 
     let shell = resolve_command(command)?;
     let program = platform_command::resolve_program(&shell)?;
-    let validated_args = validate_args(args)?;
+    let mut validated_args = validate_args(args)?;
+    if ai_cli_basename(&shell).as_deref() == Some("codex") {
+        validated_args = codex_tui::launch_args(validated_args);
+    }
     let validated_cwd = validate_cwd(cwd)?;
 
     let id = uuid::Uuid::new_v4().to_string();
@@ -232,6 +237,7 @@ pub fn spawn_session(
         master: Mutex::new(pair.master),
         child: Mutex::new(child),
         cli: ai_cli_basename(&shell),
+        launch_args: validated_args,
         cwd: effective_cwd,
         replay: Mutex::new(Default::default()),
     });

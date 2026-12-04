@@ -103,8 +103,10 @@ fn take_events(conn: &mut Connection) -> Result<Vec<AgentEvent>, String> {
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())?
     };
-    tx.execute("DELETE FROM notification_events", [])
-        .map_err(|e| e.to_string())?;
+    if !events.is_empty() {
+        tx.execute("DELETE FROM notification_events", [])
+            .map_err(|e| e.to_string())?;
+    }
     tx.commit().map_err(|e| e.to_string())?;
     Ok(events)
 }

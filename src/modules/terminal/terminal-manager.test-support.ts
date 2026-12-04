@@ -36,6 +36,8 @@ const fake = vi.hoisted(() => {
 vi.mock("./terminal-pane", () => {
   class FakeTerminalPane {
     ptyId = "";
+    setConversationAvailable = vi.fn();
+    handleConversationShortcut = vi.fn();
     isExited = false;
     readonly el: HTMLElement = document.createElement("div");
     readonly headerEl: HTMLElement = document.createElement("div");

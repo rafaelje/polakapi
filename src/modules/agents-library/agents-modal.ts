@@ -1,6 +1,6 @@
 import { confirmModal, modalCloseButton } from "../../shared/ui/modal";
 import { showToast } from "../../shared/ui/toast";
-import { ptyWrite } from "../terminal/pty-client";
+import { insertIntoPane, paneElement } from "../terminal/pane-input";
 import { DuplicateAgentNameError, type AgentsController } from "./agents-controller";
 import { renderAgentList, renderAgentPreview, updateAgentSelection } from "./agents-modal-list";
 import { bracketedPaste, composeAgentText } from "./compose";
@@ -82,9 +82,10 @@ export function mountAgentsModal(opts: AgentsModalOptions): AgentsModalHandle {
       showToast("Open a terminal to insert into", "warning");
       return;
     }
-    const payload = bracketedPaste(composeAgentText(agent));
-    void ptyWrite(current.ptyId, payload)
-      .then(() => {
+    const text = composeAgentText(agent);
+    void insertIntoPane(paneElement(current.ptyId), current.ptyId, text, bracketedPaste(text))
+      .then((inserted) => {
+        if (!inserted) return;
         showToast(`Inserted "${agent.name}" into ${current.paneLabel}`, "success");
         close();
         onAfterInsert?.(current);

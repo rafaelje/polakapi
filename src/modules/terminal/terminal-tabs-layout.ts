@@ -66,7 +66,10 @@ export function updateTerminalTabs(
     ...options.tabs.map((tab) => renderTab(tab, tab.id === activeId, options)),
     renderAdd(options),
   );
-  for (const [id, pane] of panes) pane.el.classList.toggle(HIDDEN_TAB_CLASS, id !== activeId);
+  for (const [id, pane] of panes) {
+    pane.el.classList.toggle(HIDDEN_TAB_CLASS, id !== activeId);
+    pane.setConversationAvailable(id === activeId);
+  }
 }
 
 function renderTab(tab: TerminalTab, active: boolean, options: TerminalTabsOptions): HTMLElement {

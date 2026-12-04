@@ -34,6 +34,7 @@ mod pty_replay;
 mod shared_fs;
 mod shell_integration;
 mod skills;
+mod slash_commands;
 mod terminal_summary;
 mod update_check;
 mod usage;
@@ -88,7 +89,7 @@ use crate::git_clone::git_clone_repo;
 use crate::git_worktree::git_create_worktree;
 use crate::memory::{memory_report, pty_memory_stats};
 use crate::memory_review::{memory_delete, memory_list, memory_read, memory_write};
-use crate::paste_image::save_pasted_image;
+use crate::paste_image::{read_dropped_image, read_preview_html, save_pasted_image};
 use crate::project_windows::{
     project_window_close, project_window_focus, project_window_open, project_window_ready,
     project_window_state, ProjectWindows,
@@ -294,6 +295,10 @@ pub fn run() {
             voice_agent_reply,
             voice_speak,
             voice_control_check,
+            agent_context::conversation::agent_conversation,
+            agent_context::conversation_defaults::agent_conversation_defaults,
+            agent_context::conversation_files::conversation_file_links,
+            slash_commands::conversation_commands,
             agent_context_list,
             agent_context_detail,
             agent_context_entry,
@@ -320,6 +325,8 @@ pub fn run() {
             pty_running_commands,
             pty_cwds,
             save_pasted_image,
+            read_dropped_image,
+            read_preview_html,
             keep_awake_set,
             app_exit,
             fs_validate_path,

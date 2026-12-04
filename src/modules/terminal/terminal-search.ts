@@ -57,7 +57,7 @@ export class TerminalSearch {
   }
 
   private readonly onKey = (event: KeyboardEvent): void => {
-    if (event.isComposing) return;
+    if (event.isComposing || this.pane.classList.contains("pane--conversation")) return;
     const primary = isMacPlatform()
       ? event.metaKey && !event.ctrlKey
       : event.ctrlKey && !event.metaKey;

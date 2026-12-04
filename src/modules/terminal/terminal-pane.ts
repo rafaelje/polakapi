@@ -9,6 +9,7 @@ import { terminalTheme } from "./terminal-theme";
 import { attachTerminalClipboard, attachTerminalCopyPasteKeys } from "./terminal-clipboard";
 import { attachTerminalImagePaste } from "./terminal-image-paste";
 import { attachTerminalKeybindings } from "./terminal-keybindings";
+import { PaneConversation } from "./pane-conversation";
 import { TerminalSearch } from "./terminal-search";
 import {
   classifyLinkText,
@@ -59,6 +60,9 @@ export class TerminalPane {
   readonly closeBtn: HTMLButtonElement;
   readonly menuBtn: HTMLButtonElement;
   private term: Terminal;
+  private conversation?: PaneConversation;
+  private cliId?: string;
+  private codexTitle: string | null = null;
   private commandOutput: TerminalCommandOutput | null = null;
   private blockActions: TerminalBlockActions | null = null;
   private commandsDone = 0;
@@ -158,6 +162,14 @@ export class TerminalPane {
   async attach(host: HTMLElement, opts?: PaneCreateOptions): Promise<void> {
     host.append(this.el);
     this.term.open(this.bodyEl);
+    if (opts?.cliId === "codex") {
+      this.codexTitle = opts.snapshot?.codexTitle ?? null;
+      this.disposables.push(
+        this.term.onTitleChange((title) => {
+          this.codexTitle = title;
+        }),
+      );
+    }
     this.commandOutput = new TerminalCommandOutput(this.term);
     this.disposables.push(this.commandOutput);
     this.blockActions = new TerminalBlockActions(this.term, this.bodyEl, this.commandOutput);
@@ -347,6 +359,7 @@ export class TerminalPane {
         this.checkpoint();
         resolve({
           screen: this.checkpointScreen,
+          ...(this.codexTitle ? { codexTitle: this.codexTitle } : {}),
           ...(this.replay.length > 0 ? { replay: this.replay.join("") } : {}),
           ...(exited ? { exited: true } : {}),
           offset,
@@ -378,6 +391,7 @@ export class TerminalPane {
 
   private writeToTerminal(data: string): void {
     this.term.write(data, () => {
+      this.conversation?.outputChanged();
       this.replay.push(data);
       this.replayLength += data.length;
       if (this.replayLength >= REPLAY_MAX_CHARS) this.checkpoint();
@@ -422,6 +436,7 @@ export class TerminalPane {
   markExited(): void {
     if (this.suspended || this.exited) return;
     this.exited = true;
+    this.setConversationAvailable(false);
     if (this.pendingOutput) {
       this.pendingExit = true;
       return;
@@ -446,6 +461,7 @@ export class TerminalPane {
   markSuspended(): void {
     if (this.suspended) return;
     this.suspended = true;
+    this.setConversationAvailable(false);
     this.el.classList.add("pane--suspended");
     const overlay = document.createElement("button");
     overlay.type = "button";
@@ -484,19 +500,48 @@ export class TerminalPane {
   }
 
   private updateCliBadge(cliId: string | undefined): void {
+    this.cliId = cliId;
     const profile = resolveProfile(cliId);
     this.badgeEl.className = `pane-badge pane-badge--${profile.id}`;
     setCliLabel(this.badgeEl, profile.id, profile.label);
   }
 
   fit(): void {
+    if (this.el.classList.contains("is-tab-hidden")) return;
     this.safeFit();
     if (!this.ptyId || this.exited) return;
     void ptyResize(this.ptyId, this.term.cols, this.term.rows);
   }
 
+  setConversationAvailable(active: boolean): void {
+    const available =
+      active && !!this.ptyId && !this.spawnFailed && !this.exited && !this.suspended;
+    if (available && !this.conversation && (this.cliId === "codex" || this.cliId === "claude")) {
+      this.conversation = new PaneConversation({
+        ptyId: this.ptyId,
+        pane: this.el,
+        body: this.bodyEl,
+        menu: this.menuBtn,
+        term: this.term,
+        agent: this.cliId,
+        codexTitle: () => this.codexTitle,
+        write: (data) => {
+          this.lastActivityAt = Date.now();
+          return ptyWrite(this.ptyId, data);
+        },
+      });
+      this.disposables.push(this.conversation);
+    }
+    this.conversation?.setAvailable(available);
+  }
+
+  handleConversationShortcut(event: KeyboardEvent): void {
+    this.conversation?.handleShortcut(event);
+  }
+
   focus(): void {
-    this.term.focus();
+    if (this.conversation?.visible) this.conversation.focus();
+    else this.term.focus();
   }
 
   /**

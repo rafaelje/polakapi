@@ -104,46 +104,8 @@ async fn codex_sessions_with_deadline() -> Result<Vec<AgentSession>, String> {
 }
 
 async fn codex_sessions() -> Result<Vec<AgentSession>, String> {
-    let mut child = platform_command::tokio_command("codex")?
-        .args(["app-server", "--listen", "stdio://"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|error| format!("could not start codex app-server: {error}"))?;
-    let mut stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| "codex app-server stdin was unavailable".to_string())?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| "codex app-server stdout was unavailable".to_string())?;
-    let mut reader = BufReader::new(stdout);
-
-    write_rpc(
-        &mut stdin,
-        &json!({
-            "method": "initialize",
-            "id": 1,
-            "params": {
-                "clientInfo": {
-                    "name": "polakapi",
-                    "title": "PolakAPI",
-                    "version": env!("CARGO_PKG_VERSION")
-                }
-            }
-        }),
-    )
-    .await?;
-    read_rpc_response(&mut reader, 1).await?;
-    write_rpc(
-        &mut stdin,
-        &json!({ "method": "initialized", "params": {} }),
-    )
-    .await?;
-
+    let (mut child, mut stdin, mut reader) =
+        open_codex_server(platform_command::tokio_command("codex")?).await?;
     let mut sessions = Vec::new();
     let mut request_id = 2_i64;
     for archived in [false, true] {
@@ -202,7 +164,53 @@ async fn codex_sessions() -> Result<Vec<AgentSession>, String> {
     Ok(sessions)
 }
 
-async fn write_rpc(stdin: &mut ChildStdin, message: &Value) -> Result<(), String> {
+pub(crate) async fn open_codex_server(
+    mut command: tokio::process::Command,
+) -> Result<(tokio::process::Child, ChildStdin, BufReader<ChildStdout>), String> {
+    let mut child = command
+        .args(["app-server", "--listen", "stdio://"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|error| format!("could not start codex app-server: {error}"))?;
+    let mut stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| "codex app-server stdin was unavailable".to_string())?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "codex app-server stdout was unavailable".to_string())?;
+    let mut reader = BufReader::new(stdout);
+
+    write_rpc(
+        &mut stdin,
+        &json!({
+            "method": "initialize",
+            "id": 1,
+            "params": {
+                "clientInfo": {
+                    "name": "polakapi",
+                    "title": "polakapi",
+                    "version": env!("CARGO_PKG_VERSION")
+                }
+            }
+        }),
+    )
+    .await?;
+    read_rpc_response(&mut reader, 1).await?;
+    write_rpc(
+        &mut stdin,
+        &json!({ "method": "initialized", "params": {} }),
+    )
+    .await?;
+
+    Ok((child, stdin, reader))
+}
+
+pub(crate) async fn write_rpc(stdin: &mut ChildStdin, message: &Value) -> Result<(), String> {
     let mut encoded = serde_json::to_vec(message).map_err(|error| error.to_string())?;
     encoded.push(b'\n');
     stdin
@@ -215,7 +223,7 @@ async fn write_rpc(stdin: &mut ChildStdin, message: &Value) -> Result<(), String
         .map_err(|error| format!("could not flush codex app-server request: {error}"))
 }
 
-async fn read_rpc_response(
+pub(crate) async fn read_rpc_response(
     reader: &mut BufReader<ChildStdout>,
     expected_id: i64,
 ) -> Result<Value, String> {

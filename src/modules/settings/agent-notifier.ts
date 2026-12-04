@@ -7,6 +7,7 @@ import {
   type NotificationPreferences,
 } from "./preferences";
 import { deliverNotification } from "./notifications";
+import { broadcastAgentEvents } from "../terminal/agent-state";
 
 export interface AgentEvent {
   ptyId: string;
@@ -103,14 +104,17 @@ export async function startAgentNotifier(
       const events = await invoke<AgentEvent[]>("notification_events", undefined, {
         toastOnError: false,
       });
-      if (!disposed) policy.process(events, preferences).forEach(notify);
+      if (!disposed) {
+        broadcastAgentEvents(events);
+        policy.process(events, preferences).forEach(notify);
+      }
     } catch (error) {
       console.warn("Agent event polling failed", error);
     } finally {
       if (!disposed)
         timer = setTimeout(() => {
           void poll();
-        }, 1000);
+        }, 250);
     }
   };
   void poll();

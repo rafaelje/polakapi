@@ -254,6 +254,7 @@ export class TerminalManager {
     if (!opts?.silent) {
       this.setFocus(ptyId);
       this.views.render();
+      if (this.views.view === "tabs") pane.focus();
       this.emitAll();
     }
 
