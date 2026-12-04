@@ -171,6 +171,33 @@ it("does not confirm when the options change under a pending answer", async () =
   expect(write.mock.calls.map((call) => call[0])).toEqual(["\x1b[B"]);
 });
 
+it("does not press Enter when the prompt changes while a free answer is typed", async () => {
+  const original = claudePrompt(question)!;
+  let current: typeof original | undefined = original;
+  const write = vi.fn((data: string) => {
+    if (data === "\x1b[B") current = { ...current!, selected: current!.selected + 1 };
+    else if (data !== "\r") current = { ...original, title: "Allow this command?", selected: 0 };
+    return Promise.resolve();
+  });
+  const panel = new ConversationPermission(
+    () => current,
+    write,
+    () => {},
+    "Claude",
+  );
+  panel.update(original);
+  const field = panel.el.querySelector<HTMLInputElement>(".conversation-choice-input input")!;
+  field.value = "Only the login";
+  field.form!.requestSubmit();
+  await new Promise((r) => setTimeout(r, 400));
+  expect(write.mock.calls.map((call) => call[0])).toEqual([
+    "\x1b[B",
+    "\x1b[B",
+    "\x1b[B",
+    "Only the login",
+  ]);
+});
+
 it("never answers a replacement prompt with a different command or folder", async () => {
   const original = codexPermission(screen)!;
   let current = original;

@@ -140,6 +140,21 @@ describe("agent conversation projection", () => {
     ).toEqual([pasted, answer]);
   });
 
+  it("needs more than a placeholder to match a prompt that is only pasted text", () => {
+    const check = { role: "user" as const, text: "Check" };
+    const green = { role: "assistant" as const, text: "Green" };
+    const shown = { role: "user" as const, text: "[Pasted text #1 +3 lines]" };
+    const blue = { role: "assistant" as const, text: "Blue" };
+    expect(withLiveTurns([check, green], [shown, blue])).toEqual([check, green, shown, blue]);
+
+    const pasted = { role: "user" as const, text: "one\ntwo\nthree\nfour" };
+    const saved = [pasted, { role: "assistant" as const, text: "Read it" }];
+    expect(withLiveTurns(saved, [shown, { role: "assistant", text: "Read it" }])).toEqual(saved);
+    expect(
+      withLiveTurns(saved, [{ role: "user", text: "[Pasted text #2 +3 lines]" }, blue]),
+    ).toEqual([...saved, { role: "user", text: "[Pasted text #2 +3 lines]" }, blue]);
+  });
+
   it("tells Claude's dimmed placeholder apart from a draft with the same words", async () => {
     const term = new Terminal({ allowProposedApi: true, cols: 60, rows: 6 });
     const show = (prompt: string) =>

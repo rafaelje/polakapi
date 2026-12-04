@@ -267,6 +267,7 @@ export class ConversationPermission {
         if (answer !== undefined) {
           await this.write(answer);
           await wait(60);
+          if (current()?.selected !== index) return;
         }
         await this.write("\r");
         const until = Date.now() + 1200;

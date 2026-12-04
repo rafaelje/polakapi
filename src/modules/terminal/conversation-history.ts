@@ -142,16 +142,25 @@ function lastUser(turns: ConversationTurn[], matches: (text: string) => boolean)
 const IMAGE_SOURCE = /\[Image: source: [^\]\n]*\]/g;
 const SHOWN_AS = /\[(?:Pasted text #\d+[^\]\n]*|Image #\d+)\]/;
 
-function samePrompt(saved: string): (live: string) => boolean {
+type PromptMatch = "exact" | "placeholder" | false;
+
+function samePrompt(saved: string): (live: string) => PromptMatch {
   const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
   const target = normalize(saved.replace(IMAGE_SOURCE, ""));
+  const lines = saved.replace(IMAGE_SOURCE, "").trim().split("\n").length;
   return (live) => {
     const shown = normalize(live);
-    if (shown === target) return true;
-    if (!SHOWN_AS.test(shown)) return false;
+    if (shown === target) return "exact";
+    const tokens = [...shown.matchAll(new RegExp(SHOWN_AS.source, "g"))].map((m) => m[0]);
+    if (!tokens.length) return false;
+    for (const token of tokens) {
+      const pasted = /^\[Pasted text #\d+ \+(\d+) lines?\]$/.exec(token);
+      if (pasted ? lines < Number(pasted[1]) : !target.includes(token)) return false;
+    }
     const parts = shown.split(new RegExp(SHOWN_AS.source, "g"));
     const escaped = parts.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-    return new RegExp("^" + escaped.join("[\\s\\S]*") + "$").test(target);
+    if (!new RegExp("^" + escaped.join("[\\s\\S]*") + "$").test(target)) return false;
+    return "placeholder";
   };
 }
 
@@ -159,7 +168,7 @@ function liveAnchor(
   saved: ConversationTurn[],
   user: number,
   live: ConversationTurn[],
-  matches: (text: string) => boolean,
+  matches: (text: string) => PromptMatch,
 ): number {
   const before = saved[user - 1];
   const reply = saved.slice(user + 1).find((turn) => turn.role !== "activity");
@@ -169,10 +178,13 @@ function liveAnchor(
   for (let i = live.length - 1; i >= 0; i--) {
     const turn = live[i];
     if (turn.role !== "user") continue;
-    if (matches(turn.text)) {
-      const score =
-        (before && i > 0 && sameEvent(before, live[i - 1]) ? 2 : 0) +
+    const match = matches(turn.text);
+    const score = !match
+      ? 0
+      : (before && i > 0 && sameEvent(before, live[i - 1]) ? 2 : 0) +
         (reply && live.slice(i + 1, end).some((later) => sameEvent(reply, later)) ? 1 : 0);
+    const literal = turn.text.replace(new RegExp(SHOWN_AS.source, "g"), "").trim();
+    if (match && (match === "exact" || literal || score > 0)) {
       if (anchor < 0 || score >= top) {
         if (anchor < 0 || score > 0) anchor = i;
         top = Math.max(top, score);
