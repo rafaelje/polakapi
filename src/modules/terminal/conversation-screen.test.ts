@@ -115,6 +115,29 @@ describe("agent conversation projection", () => {
     ]);
     expect(withLiveTurns(saved, [{ role: "user", text: "Check" }])).toEqual(saved);
     expect(withLiveTurns(saved, [{ role: "assistant", text: "tail" }])).toEqual(saved);
+    const history = [explain, { role: "assistant" as const, text: "Earlier answer" }, ...saved];
+    expect(withLiveTurns(history, [explain, reply])).toEqual([...history, explain, reply]);
+  });
+
+  it("recognizes a prompt the terminal shows as a paste or image placeholder", () => {
+    const prompt = {
+      role: "user" as const,
+      text: "[Image #3] why is this red?\n\n[Image: source: /tmp/3.png]",
+    };
+    const pasted = { role: "user" as const, text: "line one\nline two\nline three\nfix it" };
+    const answer = { role: "assistant" as const, text: "Because" };
+    expect(
+      withLiveTurns(
+        [prompt, answer],
+        [{ role: "user", text: "[Image #3] why is this red?" }, answer],
+      ),
+    ).toEqual([prompt, answer]);
+    expect(
+      withLiveTurns(
+        [pasted, answer],
+        [{ role: "user", text: "[Pasted text #1 +3 lines] fix it" }, answer],
+      ),
+    ).toEqual([pasted, answer]);
   });
 
   it("tells Claude's dimmed placeholder apart from a draft with the same words", async () => {

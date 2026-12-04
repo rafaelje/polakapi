@@ -139,6 +139,22 @@ function lastUser(turns: ConversationTurn[], matches: (text: string) => boolean)
   return -1;
 }
 
+const IMAGE_SOURCE = /\[Image: source: [^\]\n]*\]/g;
+const SHOWN_AS = /\[(?:Pasted text #\d+[^\]\n]*|Image #\d+)\]/;
+
+function samePrompt(saved: string): (live: string) => boolean {
+  const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
+  const target = normalize(saved.replace(IMAGE_SOURCE, ""));
+  return (live) => {
+    const shown = normalize(live);
+    if (shown === target) return true;
+    if (!SHOWN_AS.test(shown)) return false;
+    const parts = shown.split(new RegExp(SHOWN_AS.source, "g"));
+    const escaped = parts.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    return new RegExp("^" + escaped.join("[\\s\\S]*") + "$").test(target);
+  };
+}
+
 function liveAnchor(
   saved: ConversationTurn[],
   user: number,
@@ -175,16 +191,10 @@ export function withLiveTurns(
   if (!saved.length) return live;
   const user = lastUser(saved, () => true);
   if (user < 0) return saved;
-  const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
-  const lastPrompt = normalize(saved[user].text);
-  const anchor = liveAnchor(saved, user, live, (text) => normalize(text) === lastPrompt);
+  const anchor = liveAnchor(saved, user, live, samePrompt(saved[user].text));
   if (anchor < 0) {
-    const known = new Set(
-      saved.filter((turn) => turn.role === "user").map((turn) => normalize(turn.text)),
-    );
-    const prompts = live.filter((turn) => turn.role === "user");
-    if (!prompts.length || prompts.some((turn) => known.has(normalize(turn.text)))) return saved;
-    return saved.concat(live.slice(live.indexOf(prompts[0])));
+    const first = live.findIndex((turn) => turn.role === "user");
+    return first < 0 ? saved : saved.concat(live.slice(first));
   }
   const liveNext = live.findIndex((turn, i) => i > anchor && turn.role === "user");
   const next = liveNext < 0 ? live.length : liveNext;

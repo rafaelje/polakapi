@@ -205,6 +205,13 @@ describe("applySetting", () => {
       applySetting(host, { kind: "access", access: accessChoice("claude", "plan")! }),
     ).rejects.toThrow("waiting for an answer");
     expect(sent).toEqual([]);
+
+    const later = harness("claude", (data) => (data === "\x1b[Z" ? question : undefined));
+    await later.draw(claudePrompt("⏵⏵ auto mode"));
+    await expect(
+      applySetting(later.host, { kind: "access", access: accessChoice("claude", "plan")! }),
+    ).rejects.toThrow("waiting for an answer");
+    expect(later.sent).toEqual(["\x1b[Z"]);
   });
 
   it("backs out of a Codex picker when the option is missing", async () => {
