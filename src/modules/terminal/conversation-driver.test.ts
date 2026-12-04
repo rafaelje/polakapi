@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { Terminal } from "@xterm/xterm";
-import { applySetting } from "./conversation-driver";
+import { applySetting, claudeModelReply } from "./conversation-driver";
 import { accessChoice, type ModelChoice } from "./conversation-settings";
 import type { ConversationAgent } from "./conversation-screen";
 
@@ -119,6 +119,92 @@ describe("applySetting", () => {
     };
     await applySetting(host, { kind: "model", model, effort: "xhigh" });
     expect(sent).toEqual(["/model", "\r", "\x1b[A", "\x1b[C", "\x1b[B\x1b[B", "s"]);
+  });
+
+  it("goes through All models when Codex opens its quick model picker first", async () => {
+    let screen: "prompt" | "quick" | "models" | "efforts" = "prompt";
+    let row = 0;
+    const quick = ["GPT-6.2-Astra · High", "All models"];
+    const models = ["GPT-6.2-Sol", "GPT-6.2-Astra"];
+    const list = (title: string, items: string[]) => [
+      "  " + title,
+      ...items.map((item, i) => `${i === row ? "›" : " "} ${i + 1}. ${item}       Description`),
+      "  enter select · esc back",
+    ];
+    const { host, sent, draw } = harness("codex", (data) => {
+      if (data === "/model") return ["› /model"];
+      if (data === "\r" && screen === "prompt") {
+        screen = "quick";
+        return list("Select Model", quick);
+      }
+      if (data === "\r" && screen === "quick") {
+        screen = "models";
+        row = 1;
+        return list("Select Model and Effort", models);
+      }
+      if (data.startsWith("\x1b[B") || data.startsWith("\x1b[A")) {
+        row += (data.startsWith("\x1b[B") ? 1 : -1) * (data.length / 3);
+        return screen === "quick"
+          ? list("Select Model", quick)
+          : list("Select Model and Effort", models);
+      }
+      if (data === "\x1b[C") {
+        screen = "efforts";
+        row = 0;
+        return list("Select Reasoning Level for GPT-6.2-Sol", ["Low", "Medium"]);
+      }
+      if (data === "s") return ["• Model changed to gpt-6.2-sol low", "› Ask Codex to do anything"];
+    });
+    await draw(["› Ask Codex to do anything"]);
+    await applySetting(host, {
+      kind: "model",
+      model: { id: "gpt-6.2-sol", label: "GPT-6.2-Sol", efforts: ["low", "medium"] },
+      effort: "low",
+    });
+    expect(sent).toEqual(["/model", "\r", "\x1b[B", "\r", "\x1b[A", "\x1b[C", "s"]);
+  });
+
+  it("only counts Claude's reply to the /model command just sent", () => {
+    const before = [
+      "❯ /model sonnet",
+      "  ⎿  Set model to Sonnet 5.5",
+      "────────────",
+      "❯ /model opus",
+      "────────────",
+    ];
+    expect(claudeModelReply(before, "/model opus")).toBeUndefined();
+    const refused = [
+      ...before.slice(0, 2),
+      "❯ /model opus",
+      "  ⎿  Unknown model: opus",
+      "────────────",
+      "❯ ",
+    ];
+    expect(claudeModelReply(refused, "/model opus")).toBe("refused");
+    expect(
+      claudeModelReply(
+        [...before.slice(0, 2), "❯ /model opus", "  ⎿  Set model to Opus"],
+        "/model opus",
+      ),
+    ).toBe("set");
+  });
+
+  it("stops changing Claude's mode when a prompt replaces the composer", async () => {
+    const question = [
+      "─".repeat(40),
+      " Bash command",
+      "   npm test",
+      " Do you want to proceed?",
+      " ❯ 1. Yes",
+      "   2. No, and tell Claude what to do differently (esc)",
+      " Esc to cancel · Tab to amend",
+    ];
+    const { host, sent, draw } = harness("claude", () => undefined);
+    await draw(question);
+    await expect(
+      applySetting(host, { kind: "access", access: accessChoice("claude", "plan")! }),
+    ).rejects.toThrow("waiting for an answer");
+    expect(sent).toEqual([]);
   });
 
   it("backs out of a Codex picker when the option is missing", async () => {

@@ -76,11 +76,12 @@ fn string(value: &Value) -> Option<String> {
     value.as_str().filter(|s| !s.is_empty()).map(str::to_owned)
 }
 
-const CODEX_KEYS: [&str; 5] = [
+const CODEX_KEYS: [&str; 6] = [
     "model",
     "model_reasoning_effort",
     "sandbox_mode",
     "default_permissions",
+    "approvals_reviewer",
     "model_provider",
 ];
 
@@ -388,10 +389,14 @@ mod tests {
 
     #[test]
     fn forwards_only_top_level_display_keys_from_a_codex_profile() {
-        let profile = "model = \"gpt-5-codex\"\nsandbox_mode = 'workspace-write'\nnotify = []\n[tui]\nmodel = 'ignored'\n";
+        let profile = "model = \"gpt-5-codex\"\nsandbox_mode = 'workspace-write'\napprovals_reviewer = \"auto_review\"\nnotify = []\n[tui]\nmodel = 'ignored'\n";
         assert_eq!(
             codex_profile_overrides(profile),
-            ["model=\"gpt-5-codex\"", "sandbox_mode='workspace-write'"]
+            [
+                "model=\"gpt-5-codex\"",
+                "sandbox_mode='workspace-write'",
+                "approvals_reviewer=\"auto_review\""
+            ]
         );
     }
 

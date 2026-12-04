@@ -24,6 +24,8 @@ const KEY = {
 };
 
 const CODEX_MODELS = /^\s*Select Model and Effort\b/;
+const CODEX_QUICK_MODELS = /^\s*Select Model\b(?! and Effort)/;
+const CODEX_ANY_MODELS = /^\s*Select Model\b/;
 const CODEX_EFFORT = /^\s*Select Reasoning Level\b/;
 const CODEX_ACCESS = /^\s*Update Model Permissions\b/;
 const CLAUDE_EFFORT = /to adjust.*session only/;
@@ -138,7 +140,13 @@ class Session {
 async function codexModel(session: Session, model: ModelChoice, effort?: string): Promise<void> {
   const wanted = effort && model.efforts.includes(effort) ? effort : model.defaultEffort;
   try {
-    await session.command("/model", CODEX_MODELS);
+    await session.command("/model", CODEX_ANY_MODELS);
+    if (!session.shows(CODEX_MODELS)) {
+      await until(() => pickerRows(session.lines()).length > 0, 3000);
+      await session.choose(CODEX_QUICK_MODELS, (label) => words(label) === "allmodels");
+      await session.send(KEY.enter);
+      await until(() => session.shows(CODEX_MODELS), 3000);
+    }
     await session.choose(CODEX_MODELS, (label) => words(label) === words(model.label));
     await session.send(KEY.right);
     await until(() => session.shows(CODEX_EFFORT), 3000);
@@ -156,9 +164,9 @@ async function codexModel(session: Session, model: ModelChoice, effort?: string)
       await session.choose(/\d+\.\s/, (label) => words(label) === target);
     }
     await session.send("s");
-    await until(() => !session.shows(CODEX_EFFORT) && !session.shows(CODEX_MODELS), 3000);
+    await until(() => !session.shows(CODEX_EFFORT) && !session.shows(CODEX_ANY_MODELS), 3000);
   } catch (error) {
-    await session.leave(CODEX_EFFORT, CODEX_MODELS);
+    await session.leave(CODEX_EFFORT, CODEX_ANY_MODELS);
     throw error;
   }
 }
@@ -218,22 +226,35 @@ async function claudeEffort(session: Session, effort: string): Promise<void> {
   }
 }
 
+export function claudeModelReply(lines: string[], command: string): "set" | "refused" | undefined {
+  let echo = -1;
+  lines.forEach((line, i) => {
+    if (line.includes(command)) echo = i;
+  });
+  if (echo < 0) return undefined;
+  for (const line of lines.slice(echo + 1)) {
+    if (/\bSet model to\b|\bKept model\b/i.test(line)) return "set";
+    if (/\b(?:invalid|unknown|not available)\b.*\bmodel\b/i.test(line)) return "refused";
+  }
+  return undefined;
+}
+
 async function claudeModel(session: Session, model: ModelChoice): Promise<void> {
-  await session.send("/model " + model.id);
-  await until(() => session.lines().some((line) => line.includes("/model " + model.id)), 1500);
+  const command = "/model " + model.id;
+  await session.send(command);
+  await until(() => session.lines().some((line) => line.includes(command)), 1500);
   await session.send(KEY.enter);
-  const outcome = await until(
-    () =>
-      session.shows(/\bSet model to\b|\bKept model\b/i)
-        ? "set"
-        : session.shows(/\b(?:invalid|unknown|not available)\b.*\bmodel\b/i) && "refused",
-    5000,
-  );
+  const outcome = await until(() => claudeModelReply(session.lines(), command), 5000);
   if (outcome === "refused") throw new DriverError(`Claude can’t use ${model.label} here.`);
 }
 
 async function claudeAccess(session: Session, host: DriverHost, access: string): Promise<void> {
-  const read = () => readConversation(host.term, "claude").footer?.access ?? "default";
+  const read = () => {
+    const screen = readConversation(host.term, "claude");
+    if (screen.input === "unavailable" || screen.permission)
+      throw new DriverError("Claude is waiting for an answer. Reply to it first.");
+    return screen.footer?.access ?? "default";
+  };
   const seen = new Set<string>();
   let current = read();
   while (current !== access) {

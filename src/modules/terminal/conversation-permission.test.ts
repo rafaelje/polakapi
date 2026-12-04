@@ -148,6 +148,29 @@ it("types a free answer into Claude's own option and can cancel the question", a
   expect(write).toHaveBeenCalledWith("\x1b");
 });
 
+it("does not confirm when the options change under a pending answer", async () => {
+  const original = claudePrompt(question)!;
+  let current = original;
+  const write = vi.fn((_data: string) => {
+    current = {
+      ...original,
+      options: ["Delete the branch", ...original.options.slice(1)],
+      selected: 1,
+    };
+    return Promise.resolve();
+  });
+  const panel = new ConversationPermission(
+    () => current,
+    write,
+    () => {},
+    "Claude",
+  );
+  panel.update(original);
+  panel.el.querySelectorAll<HTMLButtonElement>(".conversation-choice")[1].click();
+  await new Promise((r) => setTimeout(r, 80));
+  expect(write.mock.calls.map((call) => call[0])).toEqual(["\x1b[B"]);
+});
+
 it("never answers a replacement prompt with a different command or folder", async () => {
   const original = codexPermission(screen)!;
   let current = original;

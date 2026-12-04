@@ -4,6 +4,7 @@ import {
   ConversationViewport,
   conversationInput,
   projectConversation,
+  readConversation,
   ScrollbackRows,
 } from "./conversation-screen";
 import { appendConversationEvents, withLiveTurns } from "./conversation-history";
@@ -74,6 +75,64 @@ describe("agent conversation projection", () => {
       input: "ready",
       footer: { access: "auto" },
     });
+  });
+
+  it("shows a repeated prompt and its new reply before the transcript records them", () => {
+    const check = { role: "user" as const, text: "Check" };
+    const green = { role: "assistant" as const, text: "Green" };
+    const blue = { role: "assistant" as const, text: "Blue" };
+    expect(withLiveTurns([check, green], [check, green, check, blue])).toEqual([
+      check,
+      green,
+      check,
+      blue,
+    ]);
+    expect(withLiveTurns([check, green, check], [check, green, check, blue])).toEqual([
+      check,
+      green,
+      check,
+      blue,
+    ]);
+    expect(withLiveTurns([check, green], [check, green, check, blue], true)).toEqual([
+      check,
+      green,
+      check,
+      blue,
+    ]);
+  });
+
+  it("keeps newer live turns when the last saved prompt has scrolled out of the terminal", () => {
+    const saved = [
+      { role: "user" as const, text: "Check" },
+      { role: "assistant" as const, text: "Green" },
+    ];
+    const explain = { role: "user" as const, text: "Explain" };
+    const reply = { role: "assistant" as const, text: "It starts the app" };
+    expect(withLiveTurns(saved, [{ role: "assistant", text: "en" }, explain, reply])).toEqual([
+      ...saved,
+      explain,
+      reply,
+    ]);
+    expect(withLiveTurns(saved, [{ role: "user", text: "Check" }])).toEqual(saved);
+    expect(withLiveTurns(saved, [{ role: "assistant", text: "tail" }])).toEqual(saved);
+  });
+
+  it("tells Claude's dimmed placeholder apart from a draft with the same words", async () => {
+    const term = new Terminal({ allowProposedApi: true, cols: 60, rows: 6 });
+    const show = (prompt: string) =>
+      new Promise<void>((done) =>
+        term.write(
+          "\x1b[?2004h\x1b[2J\x1b[H" +
+            ["⏺ Done.", rule.slice(0, 40), prompt, rule.slice(0, 40), "auto mode on"].join("\r\n") +
+            "\x1b[3;3H",
+          done,
+        ),
+      );
+    await show('❯ \x1b[7mT\x1b[0m\x1b[2mry "fix tests"\x1b[0m');
+    expect(readConversation(term, "claude").input).toBe("ready");
+    await show('❯ Try "fix tests"');
+    expect(readConversation(term, "claude").input).toBe("terminal-draft");
+    term.dispose();
   });
 
   it("keeps Claude's folded activity summary separate from the user prompt", () => {

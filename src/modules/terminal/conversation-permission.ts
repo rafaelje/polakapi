@@ -117,7 +117,8 @@ export function codexPermission(lines: string[]): PermissionPrompt | undefined {
 }
 
 function identity(prompt: PermissionPrompt): string {
-  return JSON.stringify([prompt.title, prompt.body, prompt.options.length]);
+  const options = prompt.options.map((label, index) => (index === prompt.input ? "" : label));
+  return JSON.stringify([prompt.title, prompt.body, options]);
 }
 
 function appearance(prompt: PermissionPrompt): string {

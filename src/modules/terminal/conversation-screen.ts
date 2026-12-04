@@ -1,5 +1,5 @@
 import { claudePrompt, codexPermission, type PermissionPrompt } from "./conversation-permission";
-import type { IBuffer, IMarker, Terminal } from "@xterm/xterm";
+import type { IBuffer, IBufferLine, IMarker, Terminal } from "@xterm/xterm";
 
 import { bannerSettings, footerSettings, type ConversationSettings } from "./conversation-settings";
 
@@ -241,7 +241,7 @@ export function projectConversation(
   const prompt = rows[box.prompt];
   const markerEnd = prompt.text.search(/[›❯>]/) + 2;
   const text = prompt.text.slice(markerEnd).trim();
-  const placeholder = prompt.hint || /^(?:Ask Codex to do anything|Try ".*")$/.test(text);
+  const placeholder = prompt.hint ?? /^(?:Ask Codex to do anything|Try ".*")$/.test(text);
   const continuation =
     rows[box.prompt + 1]?.wrapped ||
     (cursorRow > box.prompt &&
@@ -279,13 +279,21 @@ export function projectConversation(
   };
 }
 
+function styledHint(line: IBufferLine, start: number): boolean {
+  for (let x = start; x < Math.min(line.length, start + 4); x++) {
+    const cell = line.getCell(x);
+    if (!cell || cell.isInverse() || !cell.getChars().trim()) continue;
+    return !!cell.isDim() || !cell.isFgDefault();
+  }
+  return false;
+}
+
 function readRow(buffer: IBuffer, index: number): Row | undefined {
   const line = buffer.getLine(index);
   if (!line) return undefined;
   const text = line.translateToString(true);
   const marker = /^\s*[›❯>]\s+/.exec(text);
-  const cell = marker && line.getCell(marker[0].length);
-  return { text, wrapped: line.isWrapped, hint: !!cell && !!cell.isDim() };
+  return { text, wrapped: line.isWrapped, hint: !!marker && styledHint(line, marker[0].length) };
 }
 
 export class ScrollbackRows {

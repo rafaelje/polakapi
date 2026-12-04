@@ -139,6 +139,34 @@ function lastUser(turns: ConversationTurn[], matches: (text: string) => boolean)
   return -1;
 }
 
+function liveAnchor(
+  saved: ConversationTurn[],
+  user: number,
+  live: ConversationTurn[],
+  matches: (text: string) => boolean,
+): number {
+  const before = saved[user - 1];
+  const reply = saved.slice(user + 1).find((turn) => turn.role !== "activity");
+  let anchor = -1;
+  let top = 0;
+  let end = live.length;
+  for (let i = live.length - 1; i >= 0; i--) {
+    const turn = live[i];
+    if (turn.role !== "user") continue;
+    if (matches(turn.text)) {
+      const score =
+        (before && i > 0 && sameEvent(before, live[i - 1]) ? 2 : 0) +
+        (reply && live.slice(i + 1, end).some((later) => sameEvent(reply, later)) ? 1 : 0);
+      if (anchor < 0 || score >= top) {
+        if (anchor < 0 || score > 0) anchor = i;
+        top = Math.max(top, score);
+      }
+    }
+    end = i;
+  }
+  return anchor;
+}
+
 export function withLiveTurns(
   saved: ConversationTurn[],
   live: ConversationTurn[],
@@ -149,8 +177,15 @@ export function withLiveTurns(
   if (user < 0) return saved;
   const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
   const lastPrompt = normalize(saved[user].text);
-  const anchor = lastUser(live, (text) => normalize(text) === lastPrompt);
-  if (anchor < 0) return saved;
+  const anchor = liveAnchor(saved, user, live, (text) => normalize(text) === lastPrompt);
+  if (anchor < 0) {
+    const known = new Set(
+      saved.filter((turn) => turn.role === "user").map((turn) => normalize(turn.text)),
+    );
+    const prompts = live.filter((turn) => turn.role === "user");
+    if (!prompts.length || prompts.some((turn) => known.has(normalize(turn.text)))) return saved;
+    return saved.concat(live.slice(live.indexOf(prompts[0])));
+  }
   const liveNext = live.findIndex((turn, i) => i > anchor && turn.role === "user");
   const next = liveNext < 0 ? live.length : liveNext;
   const recorded = saved.slice(user + 1);
