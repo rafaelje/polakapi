@@ -1,6 +1,6 @@
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import { ptyWrite } from "./pty-client";
+import { dropIntoPane, insertIntoPane } from "./pane-input";
 
 const DROP_TARGET_CLASS = "pane-drop-target";
 
@@ -77,18 +77,7 @@ export function attachTerminalDrop(deps: TerminalDropDeps): TerminalDropHandle {
   const writeToPane = (pane: HTMLElement | null, text: string): void => {
     const ptyId = ptyIdOf(pane);
     if (!ptyId || !text) return;
-    const composer = pane?.querySelector<HTMLTextAreaElement>(
-      ".pane-conversation:not([hidden]) textarea",
-    );
-    if (composer) {
-      if (!composer.readOnly) {
-        composer.setRangeText(text, composer.selectionStart, composer.selectionEnd, "end");
-        composer.dispatchEvent(new Event("input", { bubbles: true }));
-        composer.focus();
-      }
-      return;
-    }
-    void ptyWrite(ptyId, text).catch((error) => {
+    void insertIntoPane(pane, ptyId, text).catch((error) => {
       console.error("ptyWrite (drop) failed", error);
     });
   };
@@ -109,7 +98,13 @@ export function attachTerminalDrop(deps: TerminalDropDeps): TerminalDropHandle {
       case "drop": {
         const pane = paneAtPhysicalPoint(payload.position.x, payload.position.y);
         setTarget(null);
-        writeToPane(pane, formatPathsForShell(payload.paths));
+        const ptyId = ptyIdOf(pane);
+        if (!ptyId || payload.paths.length === 0) return;
+        void dropIntoPane(pane, ptyId, payload.paths, formatPathsForShell(payload.paths)).catch(
+          (error) => {
+            console.error("ptyWrite (drop) failed", error);
+          },
+        );
         return;
       }
     }

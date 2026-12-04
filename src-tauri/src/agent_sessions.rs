@@ -193,7 +193,7 @@ pub(crate) async fn open_codex_server(
             "params": {
                 "clientInfo": {
                     "name": "polakapi",
-                    "title": "PolakAPI",
+                    "title": "polakapi",
                     "version": env!("CARGO_PKG_VERSION")
                 }
             }

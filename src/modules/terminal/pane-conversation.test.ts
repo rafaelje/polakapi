@@ -2,11 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Terminal } from "@xterm/xterm";
 import { invoke } from "../../shared/tauri/invoke";
 import { PaneConversation } from "./pane-conversation";
+import { applyAgentEvents } from "./agent-state";
 import { activityElement } from "./conversation-activity";
 import { renderConversationText } from "./conversation-content";
 import type { ConversationAgent } from "./conversation-screen";
 import type * as ImagePaste from "./terminal-image-paste";
 import { savePastedImage } from "./terminal-image-paste";
+import { formatPathsForShell } from "./terminal-drop";
 
 vi.mock("../../shared/tauri/invoke", () => ({ invoke: vi.fn().mockResolvedValue(null) }));
 vi.mock("./terminal-image-paste", async (importOriginal) => ({
@@ -235,6 +237,119 @@ describe("tab conversations", () => {
     },
   );
 
+  it("switches Claude's model from the toolbar menu", async () => {
+    const rpc = vi.mocked(invoke).mockClear();
+    const previous = rpc.getMockImplementation();
+    rpc.mockImplementation((command) =>
+      Promise.resolve(
+        command === "agent_conversation_defaults"
+          ? {
+              model: "claude-opus-5-5",
+              effort: "high",
+              access: "auto",
+              models: [
+                {
+                  id: "opus",
+                  label: "Opus 5.5",
+                  resolved: "claude-opus-5-5",
+                  efforts: ["low", "high"],
+                },
+                {
+                  id: "sonnet",
+                  label: "Sonnet 5.5",
+                  description: "Efficient",
+                  efforts: ["low", "high"],
+                },
+              ],
+            }
+          : null,
+      ),
+    );
+    try {
+      const f = await fixture("claude");
+      const model = f.pane.querySelector<HTMLButtonElement>(".conversation-pick-model")!;
+      await vi.waitFor(() => expect(model.textContent).toBe("Opus 5.5High"));
+      expect(f.pane.querySelector(".conversation-pick-access")?.textContent).toBe("Auto");
+      model.click();
+      const menu = document.getElementById(model.getAttribute("aria-controls")!)!;
+      await vi.waitFor(() => expect(model.getAttribute("aria-expanded")).toBe("true"));
+      const options = [...menu.querySelectorAll<HTMLInputElement>("fieldset:first-of-type input")];
+      expect(options.map((input) => [input.value, input.checked])).toEqual([
+        ["opus", true],
+        ["sonnet", false],
+      ]);
+      expect(menu.querySelectorAll(".conversation-segments input")).toHaveLength(2);
+      options[1].click();
+      await vi.waitFor(() => expect(f.write).toHaveBeenCalledWith("/model sonnet"));
+    } finally {
+      if (previous) rpc.mockImplementation(previous);
+    }
+  });
+
+  it("attaches dropped images and inserts other dropped files as paths", async () => {
+    const rpc = vi.mocked(invoke).mockClear();
+    const previous = rpc.getMockImplementation();
+    rpc.mockImplementation((command) =>
+      Promise.resolve(command === "read_dropped_image" ? new ArrayBuffer(4) : null),
+    );
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:drop" }));
+    try {
+      const f = await fixture("codex");
+      expect(f.chat.dropPaths(["/shots/a b.png", "/notes/todo.md"])).toBe("inserted");
+      expect(f.input.value).toBe(formatPathsForShell(["/notes/todo.md"]));
+      await vi.waitFor(() =>
+        expect(f.pane.querySelector(".conversation-attachments img")?.getAttribute("alt")).toBe(
+          "a b.png",
+        ),
+      );
+      expect(rpc).toHaveBeenCalledWith(
+        "read_dropped_image",
+        { path: "/shots/a b.png" },
+        expect.anything(),
+      );
+      f.chat.setAvailable(false);
+      expect(f.chat.dropPaths(["/shots/a.png"])).toBe("hidden");
+    } finally {
+      if (previous) rpc.mockImplementation(previous);
+    }
+  });
+
+  it("follows the agent's hook state and releases a turn the agent never closed", async () => {
+    const f = await fixture("claude");
+    const status = () => f.pane.querySelector(".conversation-status")?.textContent;
+    applyAgentEvents([{ ptyId: f.ptyId, kind: "started" }]);
+    await vi.waitFor(() => expect(status()).toBe("Working…"));
+    applyAgentEvents([{ ptyId: `${f.ptyId}:subagent:a`, kind: "finished" }]);
+    applyAgentEvents([{ ptyId: f.ptyId, kind: "finished" }]);
+    await vi.waitFor(() => expect(status()).toBe(""));
+    applyAgentEvents([{ ptyId: f.ptyId, kind: "started" }]);
+    await vi.waitFor(() => expect(status()).toBe("Working…"));
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + 5000);
+    f.chat.outputChanged();
+    await vi.waitFor(() => expect(status()).toBe(""));
+    await new Promise<void>((done) =>
+      f.term.write("\x1b[2J\x1b[H Do you want to proceed?\r\n❯ 1. Yes\r\n  2. No", done),
+    );
+    applyAgentEvents([{ ptyId: f.ptyId, kind: "permission" }]);
+    await vi.waitFor(() => expect(status()).toMatch(/^Claude is asking for permission/));
+  });
+
+  it("inserts text into the visible draft and refuses it while sending", async () => {
+    const f = await fixture("claude");
+    f.type("Review ");
+    f.input.setSelectionRange(7, 7);
+    expect(f.chat.insertDraft("'/a b.ts' ")).toBe("inserted");
+    expect(f.input.value).toBe("Review '/a b.ts' ");
+    expect(document.activeElement).toBe(f.input);
+    f.input.readOnly = true;
+    expect(f.chat.insertDraft("more")).toBe("blocked");
+    expect(f.input.value).toBe("Review '/a b.ts' ");
+    f.input.readOnly = false;
+    f.chat.setAvailable(false);
+    expect(f.chat.insertDraft("more")).toBe("hidden");
+  });
+
   it.each(["claude", "codex"] as const)(
     "toggles %s in both directions with focus and draft intact",
     async (agent) => {
@@ -300,8 +415,9 @@ describe("tab conversations", () => {
       role: "reasoning",
       text: "**Checking the note**\n\nReading the file.",
     });
-    expect(thought.hasAttribute("open")).toBe(true);
+    expect(thought.querySelector("details")).toBeNull();
     expect(thought.querySelector("strong")?.textContent).toBe("Checking the note");
+    expect(thought.textContent).toContain("Reading the file.");
     const tool = activityElement({
       role: "tool",
       text: "exec_command",

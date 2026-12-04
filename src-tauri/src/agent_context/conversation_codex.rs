@@ -3,16 +3,18 @@ use std::path::{Path, PathBuf};
 
 use crate::platform_command;
 
-pub(super) fn source(title: &str, cwd: &str) -> Option<(String, PathBuf)> {
-    let root = std::env::var_os("CODEX_HOME")
+pub(super) fn codex_home() -> Option<PathBuf> {
+    std::env::var_os("CODEX_HOME")
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
-        .or_else(|| platform_command::user_home_dir().map(|dir| dir.join(".codex")))?;
-    lookup(&root, title, Path::new(cwd))
+        .or_else(|| platform_command::user_home_dir().map(|dir| dir.join(".codex")))
+}
+
+pub(super) fn source(title: &str, cwd: &str) -> Option<(String, PathBuf)> {
+    lookup(&codex_home()?, title, Path::new(cwd))
 }
 
 fn lookup(root: &Path, title: &str, cwd: &Path) -> Option<(String, PathBuf)> {
-    // Codex shortens its UUID in the window title. Only accept a unique match.
     let prefix = title
         .strip_suffix("...")
         .or_else(|| title.strip_suffix('…'))

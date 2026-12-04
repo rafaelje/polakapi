@@ -3,7 +3,16 @@ import { isPermissionGranted, requestPermission } from "@tauri-apps/plugin-notif
 import { invoke, InvokeError } from "../../shared/tauri/invoke";
 import { loadPreferences, savePreferences, type NotificationPreferences } from "./preferences";
 import { deliverNotification, runNotificationCommand } from "./notifications";
-import { settingsRow, settingsSelect, settingsToggle } from "./controls";
+import { settingsNumber, settingsRow, settingsSelect, settingsToggle } from "./controls";
+import {
+  FONT_OPTIONS,
+  FONT_SIZE,
+  fontStack,
+  loadAppearance,
+  normalizeAppearance,
+  saveAppearance,
+  type ConversationAppearance,
+} from "./appearance-preferences";
 import { EDITOR_OPTIONS, loadEditor, normalizeEditor, saveEditor } from "./editor-preferences";
 import { loadSummariesEnabled, saveSummariesEnabled } from "./terminal-summary-preferences";
 import { mountContextModeSection } from "./context-mode-section";
@@ -309,6 +318,57 @@ async function start(): Promise<void> {
     );
   } catch (error) {
     status.textContent = `Could not load editor settings: ${String(error)}`;
+  }
+
+  try {
+    let appearance = await loadAppearance();
+    const controls = row(
+      "Conversation Font",
+      "Typeface and text size of the chat view in agent tabs. Changes apply to open tabs right away.",
+    );
+    const preview = document.createElement("p");
+    preview.className = "font-preview";
+    preview.textContent = "Rows are only rebuilt when they change now — 120 fps, 0 dropped frames.";
+    const customFont = document.createElement("input");
+    customFont.type = "text";
+    customFont.className = "font-custom";
+    customFont.placeholder = "Font name, e.g. Inter";
+    customFont.setAttribute("aria-label", "Installed font name");
+    customFont.maxLength = 80;
+    customFont.spellcheck = false;
+    customFont.value = appearance.customFont;
+    const render = () => {
+      customFont.hidden = appearance.font !== "custom";
+      preview.style.fontFamily = fontStack(appearance);
+      preview.style.fontSize = appearance.size + "px";
+    };
+    const update = (patch: Partial<ConversationAppearance>) => {
+      appearance = normalizeAppearance({ ...appearance, ...patch });
+      render();
+      action(async () => {
+        await saveAppearance(appearance);
+        status.textContent = "";
+      });
+    };
+    const size = settingsNumber("Conversation font size", appearance.size, FONT_SIZE, (value) =>
+      update({ size: value }),
+    );
+    const unit = document.createElement("span");
+    unit.className = "font-size-unit";
+    unit.textContent = "px";
+    customFont.addEventListener("change", () => update({ customFont: customFont.value }));
+    controls.append(
+      settingsSelect("Conversation font", FONT_OPTIONS, appearance.font, (value) =>
+        update({ font: value as ConversationAppearance["font"] }),
+      ),
+      customFont,
+      size,
+      unit,
+      preview,
+    );
+    render();
+  } catch (error) {
+    status.textContent = `Could not load font settings: ${String(error)}`;
   }
 
   row(

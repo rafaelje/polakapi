@@ -6,23 +6,141 @@ export interface ConversationSettings {
   access?: string;
 }
 
-const accessLabels: Record<string, string> = {
-  "danger-full-access": "Full access",
-  "read-only": "Read only",
-  "workspace-write": "Workspace write",
-  ":workspace": "Workspace write",
-  ":read-only": "Read only",
-  "external-sandbox": "External sandbox",
-  managed: "Managed access",
-  "cli-default": "CLI default",
-  ":danger-full-access": "Full access",
-  default: "Ask permissions",
-  acceptEdits: "Accept edits",
-  bypassPermissions: "Bypass permissions",
-  dontAsk: "Don’t ask",
-  plan: "Plan mode",
-  auto: "Auto mode",
+export interface ModelChoice {
+  id: string;
+  label: string;
+  description?: string;
+  resolved?: string;
+  efforts: string[];
+  defaultEffort?: string;
+}
+
+export interface ConversationDefaults extends ConversationSettings {
+  models?: ModelChoice[];
+}
+
+export interface AccessChoice {
+  id: string;
+  label: string;
+  description: string;
+  picker?: string;
+  risky?: boolean;
+}
+
+const accessChoices: Record<ConversationAgent, AccessChoice[]> = {
+  claude: [
+    {
+      id: "default",
+      label: "Manual",
+      description: "Asks before editing files or running commands",
+    },
+    { id: "acceptEdits", label: "Accept edits", description: "Edits files without asking first" },
+    { id: "plan", label: "Plan", description: "Explores and plans without changing anything" },
+    { id: "auto", label: "Auto", description: "Asks only when an action looks risky" },
+    {
+      id: "bypassPermissions",
+      label: "Bypass permissions",
+      description: "Never asks. Use only in a sandbox",
+      risky: true,
+    },
+  ],
+  codex: [
+    {
+      id: "workspace-write",
+      label: "Ask for approval",
+      picker: "Ask for approval",
+      description: "Works in this project and asks for anything outside it",
+    },
+    {
+      id: "auto-review",
+      label: "Approve for me",
+      picker: "Approve for me",
+      description: "Asks only for actions that look unsafe",
+    },
+    {
+      id: "read-only",
+      label: "Read only",
+      picker: "Read Only",
+      description: "Reads files and asks before any edit",
+    },
+    {
+      id: "danger-full-access",
+      label: "Full access",
+      picker: "Full Access",
+      description: "Edits anywhere and uses the internet without asking",
+      risky: true,
+    },
+  ],
 };
+
+const accessAliases: Record<string, string> = {
+  ":workspace": "workspace-write",
+  managed: "workspace-write",
+  ":read-only": "read-only",
+  ":danger-full-access": "danger-full-access",
+};
+
+const accessLabels: Record<string, string> = {
+  "external-sandbox": "External sandbox",
+  "cli-default": "Default",
+  dontAsk: "Don’t ask",
+};
+
+export function accessOptions(agent: ConversationAgent, current?: string): AccessChoice[] {
+  const choices = accessChoices[agent];
+  return agent === "claude" && current !== "bypassPermissions"
+    ? choices.filter((choice) => !choice.risky)
+    : choices;
+}
+
+export function accessChoice(
+  agent: ConversationAgent,
+  access: string | undefined,
+): AccessChoice | undefined {
+  if (!access) return undefined;
+  const id = accessAliases[access] ?? access;
+  return (
+    accessChoices[agent].find((choice) => choice.id === id) ??
+    (accessLabels[access]
+      ? { id: access, label: accessLabels[access], description: "" }
+      : undefined)
+  );
+}
+
+const effortNames: Record<string, string> = {
+  none: "None",
+  minimal: "Minimal",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "Extra high",
+  max: "Max",
+  ultra: "Ultra",
+  default: "Default",
+  auto: "Auto",
+};
+
+export function effortLabel(effort: string): string {
+  return effortNames[effort.toLowerCase()] ?? effort;
+}
+
+const modelKey = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/\[1m\]/g, "")
+    .replace(/^claude-/, "")
+    .replace(/[^a-z0-9]/g, "");
+
+export function findModel(
+  models: ModelChoice[],
+  model: string | undefined,
+): ModelChoice | undefined {
+  if (!model) return undefined;
+  const key = modelKey(model);
+  return models.find((choice) =>
+    [choice.id, choice.label, choice.resolved].some((name) => name && modelKey(name) === key),
+  );
+}
 
 const effortLevels = "none|minimal|low|medium|high|xhigh|max|ultra|default|auto";
 const codexModel = new RegExp(
@@ -81,12 +199,19 @@ export function footerSettings(agent: ConversationAgent, lines: string[]): Conve
     if (agent === "codex") {
       const match = codexModel.exec(line);
       const permissions =
-        /(?:^|[·│])\s*(?:permissions|sandbox):\s*(full access|danger-full-access|read only|read-only|workspace write|workspace-write)\s*(?:[·│]|$)/i.exec(
+        /(?:^|[·│])\s*(?:permissions|sandbox):\s*(full access|danger-full-access|read only|read-only|workspace write|workspace-write|ask for approval|approve for me)\s*(?:[·│]|$)/i.exec(
           line,
         );
       if (permissions) {
         const value = permissions[1].toLowerCase().replace(" ", "-");
-        result.access = value === "full-access" ? "danger-full-access" : value;
+        result.access =
+          value === "full-access"
+            ? "danger-full-access"
+            : value === "approve-for me"
+              ? "auto-review"
+              : value === "ask-for approval"
+                ? "workspace-write"
+                : value;
       }
       if (match) {
         const mode = line.split(/[·│]/)[1]?.trim().toLowerCase();
@@ -97,6 +222,8 @@ export function footerSettings(agent: ConversationAgent, lines: string[]): Conve
           "workspace-write": "workspace-write",
           "full access": "danger-full-access",
           "default permissions": "cli-default",
+          "ask for approval": "workspace-write",
+          "approve for me": "auto-review",
         };
         if (mode && access[mode]) result.access = access[mode];
         result.model = match[1];
@@ -106,11 +233,12 @@ export function footerSettings(agent: ConversationAgent, lines: string[]): Conve
       const label = /(?:^|[│|])\s*MODEL:\s*([^│|]+)/i.exec(line);
       if (label) Object.assign(result, fromClaudeLabel(label[1]));
       const mode =
-        /^\s*(?:[⏵▶⏸⏩]+\s*)?(accept edits|bypass permissions|plan mode|auto mode|don't ask) on\b/i.exec(
+        /^\s*(?:[⏵▶⏸⏩]+\s*)?(manual mode|accept edits|bypass permissions|plan mode|auto mode|don't ask) on\b/i.exec(
           line,
         );
       if (mode) {
         const modes: Record<string, string> = {
+          "manual mode": "default",
           "accept edits": "acceptEdits",
           "bypass permissions": "bypassPermissions",
           "plan mode": "plan",
@@ -122,49 +250,4 @@ export function footerSettings(agent: ConversationAgent, lines: string[]): Conve
     }
   }
   return result;
-}
-
-const fields = { model: "Model", effort: "Effort", access: "Access" } as const;
-
-export class ConversationSettingsBar {
-  readonly el = document.createElement("dl");
-
-  private readonly values = new Map<keyof ConversationSettings, HTMLElement>();
-
-  constructor() {
-    this.el.className = "conversation-settings";
-    this.el.setAttribute("aria-label", "Session settings");
-    for (const field of Object.keys(fields) as (keyof ConversationSettings)[]) {
-      const chip = document.createElement("div");
-      const label = document.createElement("dt");
-      const value = document.createElement("dd");
-      label.textContent = fields[field];
-      chip.append(label, value);
-      this.el.append(chip);
-      this.values.set(field, value);
-    }
-    this.update({});
-  }
-
-  update(settings: ConversationSettings, defaults: ConversationSettings = {}): void {
-    for (const [field, element] of this.values) {
-      const raw = settings[field] ?? defaults[field];
-      const chip = element.parentElement!;
-      chip.hidden = !raw;
-      chip.title =
-        (settings[field] ? "Session " : "Configured ") +
-        fields[field].toLowerCase() +
-        ": " +
-        (raw ?? "");
-      const display = raw && field === "access" ? (accessLabels[raw] ?? raw) : raw;
-      const text = display || "";
-      if (element.textContent === text) continue;
-      element.textContent = text;
-
-      element.parentElement!.classList.toggle(
-        "conversation-full-access",
-        field === "access" && raw === "danger-full-access",
-      );
-    }
-  }
 }

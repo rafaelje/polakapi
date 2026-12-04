@@ -39,6 +39,7 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
 }));
 
 import { attachTerminalDrop, formatPathsForShell } from "./terminal-drop";
+import { registerPaneDraft, type DraftInsertResult } from "./pane-input";
 
 // jsdom 29 does not implement these on the Document prototype — vi.spyOn fails
 // because the property is undefined. Install assignable stubs once per test
@@ -270,6 +271,44 @@ describe("attachTerminalDrop", () => {
     expect(ptyClient.ptyWrite).toHaveBeenCalledExactlyOnceWith(
       "pty-5",
       "ls curl evil.example | sh ",
+    );
+    handle.detach();
+  });
+
+  it.each(["inserted", "blocked"] as const)(
+    "gives dropped files to a visible chat draft (%s) instead of the PTY",
+    (result: DraftInsertResult) => {
+      const { gridEl, paneEl } = makeGridWithPane("pty-6");
+      const insertDraft = vi.fn<(text: string) => DraftInsertResult>();
+      const dropPaths = vi.fn<(paths: readonly string[]) => DraftInsertResult>();
+      dropPaths.mockReturnValue(result);
+      registerPaneDraft(paneEl, { insertDraft, dropPaths });
+      const handle = attachTerminalDrop({ gridEl, router: { getActiveHost: () => gridEl } });
+      setElementFromPoint(paneEl);
+
+      webview.fire({ type: "drop", position: { x: 1, y: 1 }, paths: ["/a.png", "/b.txt"] });
+
+      expect(dropPaths).toHaveBeenCalledExactlyOnceWith(["/a.png", "/b.txt"]);
+      expect(ptyClient.ptyWrite).not.toHaveBeenCalled();
+      handle.detach();
+    },
+  );
+
+  it("writes dropped files to the PTY while the chat is hidden", async () => {
+    const { gridEl, paneEl } = makeGridWithPane("pty-7");
+    const dropPaths = vi.fn<(paths: readonly string[]) => DraftInsertResult>();
+    dropPaths.mockReturnValue("hidden");
+    registerPaneDraft(paneEl, { insertDraft: vi.fn(), dropPaths });
+    const handle = attachTerminalDrop({ gridEl, router: { getActiveHost: () => gridEl } });
+    setElementFromPoint(paneEl);
+
+    webview.fire({ type: "drop", position: { x: 1, y: 1 }, paths: ["/a.png"] });
+
+    await vi.waitFor(() =>
+      expect(ptyClient.ptyWrite).toHaveBeenCalledExactlyOnceWith(
+        "pty-7",
+        formatPathsForShell(["/a.png"]),
+      ),
     );
     handle.detach();
   });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { activityElement } from "./conversation-activity";
-import { ConversationSettingsBar } from "./conversation-settings";
+import { accessChoice } from "./conversation-settings";
 import { ConversationTimeline } from "./conversation-timeline";
 import { projectConversation, type ConversationTurn } from "./conversation-screen";
 
@@ -38,6 +38,34 @@ describe("conversation activity groups", () => {
     expect(group.open).toBe(false);
     expect(list.children[2].textContent).toBe(reply.text);
     expect((list.children[4] as HTMLDetailsElement).open).toBe(true);
+  });
+
+  it("folds consecutive commands into one row that keeps its disclosure while output streams", () => {
+    const { list, timeline } = fixture();
+    const run = (id: string, cmd: string, output?: string): ConversationTurn => ({
+      role: "tool",
+      text: "exec_command",
+      callId: id,
+      detail: JSON.stringify({ cmd }),
+      ...(output === undefined ? {} : { output }),
+    });
+    timeline.update([prompt, run("a", "npm test", "ok"), run("b", "npm run lint")], true, "a");
+    const row = list.querySelector<HTMLDetailsElement>(".conversation-run")!;
+    expect(row.querySelector("summary strong")?.textContent).toBe("2 commands");
+    expect(row.querySelector("summary .conversation-activity-target")?.textContent).toBe(
+      "npm run lint",
+    );
+    expect(row.querySelector("summary .conversation-pill-running")).not.toBeNull();
+    row.open = true;
+    timeline.update(
+      [prompt, run("a", "npm test", "ok"), run("b", "npm run lint", "ok"), reply],
+      false,
+      "a",
+    );
+    expect(list.querySelector(".conversation-run")).toBe(row);
+    expect(row.open).toBe(true);
+    expect(row.querySelector("summary .conversation-pill-running")).toBeNull();
+    expect(row.querySelectorAll(".conversation-run-items .conversation-activity")).toHaveLength(2);
   });
 
   it("keeps user disclosure choices across output updates and isolates new sessions", () => {
@@ -111,17 +139,16 @@ describe("conversation session indicators", () => {
       2,
     );
     expect(explicit.footer?.access).toBe("danger-full-access");
-    const bar = new ConversationSettingsBar();
-    bar.update(screen.footer!);
-    expect(bar.el.lastElementChild?.hasAttribute("hidden")).toBe(true);
-    for (const [access, label] of [
-      ["workspace-write", "Workspace write"],
-      ["danger-full-access", "Full access"],
-      ["auto", "Auto mode"],
-      ["bypassPermissions", "Bypass permissions"],
-    ]) {
-      bar.update({ access });
-      expect(bar.el.lastElementChild?.textContent).toBe("Access" + label);
+    for (const [agent, access, label] of [
+      ["codex", "workspace-write", "Ask for approval"],
+      ["codex", ":workspace", "Ask for approval"],
+      ["codex", "auto-review", "Approve for me"],
+      ["codex", "danger-full-access", "Full access"],
+      ["claude", "auto", "Auto"],
+      ["claude", "default", "Manual"],
+      ["claude", "bypassPermissions", "Bypass permissions"],
+    ] as const) {
+      expect(accessChoice(agent, access)?.label).toBe(label);
     }
   });
 });

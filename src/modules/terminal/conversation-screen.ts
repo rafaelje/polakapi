@@ -1,5 +1,5 @@
-import { codexPermission, type PermissionPrompt } from "./conversation-permission";
-import type { Terminal } from "@xterm/xterm";
+import { claudePrompt, codexPermission, type PermissionPrompt } from "./conversation-permission";
+import type { IBuffer, IMarker, Terminal } from "@xterm/xterm";
 
 import { bannerSettings, footerSettings, type ConversationSettings } from "./conversation-settings";
 
@@ -120,28 +120,51 @@ export class ConversationViewport {
     const next = rows.slice(first, end);
     if (!next.length || /(?:>_ OpenAI Codex|▛.*Claude Code)/.test(next[0].text)) {
       this.earlier = [];
-    } else {
-      let best = -1;
-      let longest = 0;
-      for (let i = 0; i < this.previous.length; i++) {
-        let matches = 0;
-        while (matches < next.length && this.previous[i + matches]?.text === next[matches].text)
-          matches++;
-        if (matches > longest) {
-          best = i;
-          longest = matches;
-        }
-      }
-      if (best < 0) {
-        best = this.previous.length;
-        const tail = this.previous[best - 1]?.text;
-        if (tail && next[0].text.startsWith(tail)) best--;
-      }
-      if (best > 0) this.earlier = this.earlier.concat(this.previous.slice(0, best)).slice(-5000);
+    } else if (this.previous.length) {
+      const before = identities(this.previous);
+      const after = identities(next);
+      const shift = before.join("\n") === after.join("\n") ? 0 : scrolledBy(before, after);
+      if (shift) this.earlier = this.earlier.concat(this.previous.slice(0, shift)).slice(-5000);
     }
     this.previous = next;
     return this.earlier.concat(next);
   }
+}
+
+const SCROLLBAR = /[│┃█]$/;
+
+function identities(rows: readonly Row[]): string[] {
+  const texts = rows.map((row) => row.text.trimEnd());
+  const bar = texts.filter((text) => SCROLLBAR.test(text)).length >= 3;
+  return bar ? texts.map((text) => text.replace(SCROLLBAR, "").trimEnd()) : texts;
+}
+
+function scrolledBy(previous: readonly string[], next: readonly string[]): number {
+  const count = (texts: readonly string[]) => {
+    const seen = new Map<string, number>();
+    for (const text of texts) seen.set(text, (seen.get(text) ?? 0) + 1);
+    return seen;
+  };
+  const once = { previous: count(previous), next: count(next) };
+  let found = 0;
+  for (let shift = 1; shift < previous.length; shift++) {
+    let comparable = 0;
+    let matches = 0;
+    let anchored = false;
+    for (let i = 0; i + shift < previous.length && i < next.length; i++) {
+      const old = previous[i + shift];
+      const now = next[i];
+      if (!old || !now) continue;
+      comparable++;
+      if (old !== now) continue;
+      matches++;
+      if (once.previous.get(old) === 1 && once.next.get(now) === 1) anchored = true;
+    }
+    if (!anchored || matches * 100 < comparable * 30) continue;
+    if (found) return 0;
+    found = shift;
+  }
+  return found;
 }
 
 export function projectConversation(
@@ -241,6 +264,7 @@ export function projectConversation(
       .filter((row) => !row.wrapped)
       .map((row) => row.text),
   );
+  for (const turn of turns) turn.text = turn.text.replace(/[^\S\n]+$/gm, "");
   const messages = turns.filter((turn) => turn.text.trim().length > 0);
   return {
     turns: viewport
@@ -255,6 +279,60 @@ export function projectConversation(
   };
 }
 
+function readRow(buffer: IBuffer, index: number): Row | undefined {
+  const line = buffer.getLine(index);
+  if (!line) return undefined;
+  const text = line.translateToString(true);
+  const marker = /^\s*[›❯>]\s+/.exec(text);
+  const cell = marker && line.getCell(marker[0].length);
+  return { text, wrapped: line.isWrapped, hint: !!cell && !!cell.isDim() };
+}
+
+export class ScrollbackRows {
+  private rows: Row[] = [];
+  private marker?: IMarker;
+  private cols = 0;
+
+  read(term: Terminal): Row[] {
+    const buffer = term.buffer.active;
+    if (buffer.type !== "normal" || term.cols !== this.cols) this.reset(term.cols);
+    if (this.rows.length) {
+      const line = this.marker && !this.marker.isDisposed ? this.marker.line : -1;
+      const dropped = this.rows.length - 1 - line;
+      if (line < 0 || dropped < 0) this.reset(term.cols);
+      else if (dropped > 0) this.rows.splice(0, dropped);
+    }
+    if (this.rows.length > buffer.baseY) this.rows.length = buffer.baseY;
+    const last = this.rows.length - 1;
+    if (last >= 0 && buffer.getLine(last)?.translateToString(true) !== this.rows[last].text)
+      this.reset(term.cols);
+    const known = this.rows.length;
+    for (let i = known; i < buffer.baseY; i++) {
+      const row = readRow(buffer, i);
+      if (row) this.rows.push(row);
+    }
+    if (buffer.type === "normal" && this.rows.length && this.rows.length !== known) {
+      this.marker?.dispose();
+      this.marker = term.registerMarker(this.rows.length - 1 - buffer.baseY - buffer.cursorY);
+    }
+    const rows = buffer.type === "normal" ? this.rows.slice() : [];
+    for (let i = buffer.type === "normal" ? buffer.baseY : 0; i < buffer.length; i++) {
+      const row = readRow(buffer, i);
+      if (row) rows.push(row);
+    }
+    return rows;
+  }
+
+  private reset(cols: number): void {
+    this.rows = [];
+    this.marker?.dispose();
+    this.marker = undefined;
+    this.cols = cols;
+  }
+}
+
+const scrollbacks = new WeakMap<Terminal, ScrollbackRows>();
+
 export function readConversation(
   term: Terminal,
   agent: ConversationAgent,
@@ -264,19 +342,13 @@ export function readConversation(
   const visible: string[] = [];
   for (let i = buffer.baseY; i < buffer.length; i++)
     visible.push(buffer.getLine(i)?.translateToString(true) ?? "");
-  const permission = agent === "codex" ? codexPermission(visible) : undefined;
+  const permission = agent === "codex" ? codexPermission(visible) : claudePrompt(visible);
   if (permission) return { turns: [], input: "unavailable", permission };
   const nativeScreen = visible.join("\n").trimEnd();
   if (!term.modes.bracketedPasteMode) return { turns: [], input: "unavailable", nativeScreen };
-  const rows: Row[] = [];
-  for (let i = 0; i < buffer.length; i++) {
-    const line = buffer.getLine(i);
-    if (!line) continue;
-    const text = line.translateToString(true);
-    const marker = /^\s*[›❯>]\s+/.exec(text);
-    const cell = marker && line.getCell(marker[0].length);
-    rows.push({ text, wrapped: line.isWrapped, hint: !!cell && !!cell.isDim() });
-  }
+  let scrollback = scrollbacks.get(term);
+  if (!scrollback) scrollbacks.set(term, (scrollback = new ScrollbackRows()));
+  const rows = scrollback.read(term);
   while (rows.length && !rows[rows.length - 1].text.trim()) rows.pop();
   const projection = projectConversation(
     agent,

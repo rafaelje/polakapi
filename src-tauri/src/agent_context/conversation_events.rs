@@ -94,9 +94,18 @@ pub(super) fn claude(record: &Value, out: &mut Vec<Message>) {
     let mut text = String::new();
     let flush = |text: &mut String, out: &mut Vec<Message>| {
         let injected = role == "user"
-            && ["<system-reminder>", "<local-command-", "<command-name>"]
-                .iter()
-                .any(|prefix| text.starts_with(prefix));
+            && [
+                "<system-reminder>",
+                "<local-command-",
+                "<command-name>",
+                "<command-message>",
+                "<bash-input>",
+                "<bash-stdout>",
+                "<bash-stderr>",
+                "[Request interrupted by user",
+            ]
+            .iter()
+            .any(|prefix| text.starts_with(prefix));
         if !text.is_empty() && !injected {
             out.push(Message::new(role, text));
         }
@@ -206,8 +215,6 @@ pub(super) fn codex(record: &Value, out: &mut Vec<Message>, user_event: &mut Opt
             if text.is_empty() {
                 return;
             }
-            // User-role records also carry injected environment and project instructions.
-            // Use the visible user event instead; assistant commentary and replies come from messages.
             if item["role"] == "assistant" {
                 let mut message = Message::new("assistant", &text);
                 message.commentary = item["phase"] == "commentary";

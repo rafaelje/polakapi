@@ -7,11 +7,8 @@
   min-height: 0;
   color: var(--text);
   background: var(--bg);
-  font:
-    14px/1.55 -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
+  font: calc(14px * var(--conversation-scale, 1))/1.55
+    var(--conversation-font, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
 }
 .pane-conversation [hidden],
 .pane-conversation[hidden],
@@ -34,20 +31,21 @@
 }
 .conversation-page,
 .conversation-controls {
-  width: min(100%, 840px);
+  width: min(100%, calc(840px * var(--conversation-scale, 1)));
   box-sizing: border-box;
   margin: 0 auto;
-  padding-inline: clamp(14px, 5%, 48px);
+  padding-inline: clamp(14px, 5%, calc(48px * var(--conversation-scale, 1)));
 }
 .conversation-page {
-  padding-block: clamp(20px, 4vh, 42px) 24px;
+  padding-block: clamp(20px, 4vh, calc(42px * var(--conversation-scale, 1)))
+    calc(24px * var(--conversation-scale, 1));
 }
 .conversation-greeting {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: calc(10px * var(--conversation-scale, 1));
   margin: 0;
-  font-size: clamp(19px, 2vw, 24px);
+  font-size: calc(clamp(19px, 2vw, 24px) * var(--conversation-scale, 1));
   line-height: 1.4;
   font-weight: 480;
   letter-spacing: -0.04em;
@@ -55,7 +53,7 @@
 .conversation-turns {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: calc(20px * var(--conversation-scale, 1));
 }
 .conversation-message {
   white-space: pre-wrap;
@@ -70,29 +68,56 @@
 .conversation-user {
   align-self: flex-end;
   max-width: 90%;
-  padding: 9px 15px;
+  padding: calc(9px * var(--conversation-scale, 1)) calc(15px * var(--conversation-scale, 1));
   background: color-mix(in srgb, #5176ba 46%, var(--panel));
   border: 1px solid color-mix(in srgb, #7390c6 34%, var(--border));
-  border-radius: 14px 14px 3px 14px;
+  border-radius: calc(14px * var(--conversation-scale, 1)) calc(14px * var(--conversation-scale, 1))
+    calc(3px * var(--conversation-scale, 1)) calc(14px * var(--conversation-scale, 1));
 }
 .conversation-assistant {
   align-self: flex-start;
   box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
-  padding: 9px 15px;
+  padding: calc(9px * var(--conversation-scale, 1)) calc(15px * var(--conversation-scale, 1));
   background: color-mix(in srgb, var(--text) 6%, var(--panel));
-  border-radius: 14px 14px 14px 3px;
+  border-radius: calc(14px * var(--conversation-scale, 1)) calc(14px * var(--conversation-scale, 1))
+    calc(14px * var(--conversation-scale, 1)) calc(3px * var(--conversation-scale, 1));
 }
 .conversation-foot {
   flex: none;
-  padding-block: 6px clamp(12px, 2vh, 24px);
+  padding-block: calc(6px * var(--conversation-scale, 1))
+    clamp(12px, 2vh, calc(24px * var(--conversation-scale, 1)));
 }
 .conversation-compose {
-  padding: 10px 12px 7px;
+  container: conversation-compose / inline-size;
+  position: relative;
+  padding: calc(10px * var(--conversation-scale, 1)) calc(10px * var(--conversation-scale, 1))
+    calc(7px * var(--conversation-scale, 1)) calc(12px * var(--conversation-scale, 1));
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: calc(16px * var(--conversation-scale, 1));
   background: var(--panel);
+}
+.pane.pane--conversation.pane-drop-target {
+  outline: none;
+}
+.pane-drop-target .conversation-compose {
+  position: relative;
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.pane-drop-target .conversation-compose::after {
+  content: "Drop to add to your message";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  font-size: calc(13px * var(--conversation-scale, 1));
+  font-weight: 550;
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 9%, var(--panel));
+  pointer-events: none;
 }
 .conversation-compose:focus-within {
   border-color: color-mix(in srgb, var(--text) 28%, var(--border));
@@ -101,11 +126,11 @@
   display: block;
   box-sizing: border-box;
   width: 100%;
-  min-height: 32px;
-  max-height: 160px;
+  min-height: calc(32px * var(--conversation-scale, 1));
+  max-height: calc(160px * var(--conversation-scale, 1));
   resize: none;
   border: 0;
-  padding: 4px 2px;
+  padding: calc(4px * var(--conversation-scale, 1)) calc(2px * var(--conversation-scale, 1));
   background: transparent;
   color: var(--text);
   outline: none;
@@ -113,8 +138,21 @@
 }
 .conversation-toolbar {
   display: flex;
-  gap: 8px;
+  gap: calc(2px * var(--conversation-scale, 1));
   align-items: center;
+  min-width: 0;
+  margin-top: calc(2px * var(--conversation-scale, 1));
+}
+.conversation-toolbar svg,
+.conversation-menu svg {
+  width: calc(16px * var(--conversation-scale, 1));
+  height: calc(16px * var(--conversation-scale, 1));
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .conversation-toolbar button,
 .conversation-remove,
@@ -122,40 +160,128 @@
   display: grid;
   place-items: center;
   padding: 0;
-  width: 28px;
-  height: 28px;
+  width: calc(28px * var(--conversation-scale, 1));
+  height: calc(28px * var(--conversation-scale, 1));
   border: 0;
   border-radius: 50%;
   font: inherit;
-  font-size: 20px;
+  font-size: calc(20px * var(--conversation-scale, 1));
   color: var(--text);
   background: transparent;
   cursor: pointer;
 }
 .conversation-toolbar .conversation-send {
   margin-left: auto;
+  flex: none;
   background: var(--text);
   color: var(--bg);
+}
+.conversation-toolbar .conversation-send svg {
+  stroke-width: 2;
+}
+.conversation-toolbar .conversation-add {
+  flex: none;
+  margin-right: calc(2px * var(--conversation-scale, 1));
+  color: color-mix(in srgb, var(--text) 78%, var(--panel));
+}
+.conversation-toolbar .conversation-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6px * var(--conversation-scale, 1));
+  width: auto;
+  min-width: 0;
+  height: calc(28px * var(--conversation-scale, 1));
+  padding: 0 calc(7px * var(--conversation-scale, 1)) 0 calc(9px * var(--conversation-scale, 1));
+  border-radius: calc(8px * var(--conversation-scale, 1));
+  font-size: calc(12.5px * var(--conversation-scale, 1));
+  line-height: 1;
+  color: color-mix(in srgb, var(--text) 80%, var(--panel));
+  white-space: nowrap;
+  transition:
+    background-color 140ms ease-out,
+    color 140ms ease-out;
+}
+.conversation-pick:hover,
+.conversation-pick[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--text) 8%, var(--panel));
+  color: var(--text);
+}
+.conversation-pick:focus-visible,
+.conversation-toolbar button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.conversation-pick-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 550;
+}
+.conversation-pick-model .conversation-pick-name {
+  max-width: 22ch;
+}
+.conversation-pick-detail {
+  color: color-mix(in srgb, var(--text) 58%, var(--panel));
+}
+.conversation-pick-detail::before {
+  content: "·";
+  margin-right: calc(6px * var(--conversation-scale, 1));
+}
+.conversation-toolbar .conversation-pick-chevron {
+  width: calc(12px * var(--conversation-scale, 1));
+  height: calc(12px * var(--conversation-scale, 1));
+  margin-left: -1px;
+  opacity: 0.7;
+  transition: transform 160ms ease-out;
+}
+.conversation-pick[aria-expanded="true"] .conversation-pick-chevron {
+  transform: rotate(180deg);
+}
+.conversation-pick-access svg:first-child {
+  width: calc(14px * var(--conversation-scale, 1));
+  height: calc(14px * var(--conversation-scale, 1));
+}
+.conversation-toolbar .conversation-pick-risky {
+  color: #f0bb86;
+}
+.conversation-toolbar .conversation-pick-risky:hover,
+.conversation-pick-risky[aria-expanded="true"] {
+  color: #f6cba0;
+  background: color-mix(in srgb, #f0bb86 12%, var(--panel));
+}
+.conversation-pick[aria-busy] .conversation-pick-name {
+  animation: conversation-pending 1.1s ease-in-out infinite alternate;
+}
+@keyframes conversation-pending {
+  to {
+    opacity: 0.45;
+  }
+}
+@container conversation-compose (max-width: 28.5em) {
+  .conversation-pick-access .conversation-pick-name,
+  .conversation-pick-detail {
+    display: none;
+  }
 }
 .conversation-toolbar button:disabled {
   opacity: 0.3;
   cursor: default;
 }
 .conversation-add:hover {
-  background: var(--border);
+  background: color-mix(in srgb, var(--text) 8%, var(--panel));
+  color: var(--text);
 }
-.conversation-agent,
 .conversation-status {
-  font-size: 12px;
+  font-size: calc(12px * var(--conversation-scale, 1));
   color: color-mix(in srgb, var(--text) 72%, var(--bg));
 }
 .conversation-status:not(:empty) {
-  margin: 0 4px 7px;
+  margin: 0 calc(4px * var(--conversation-scale, 1)) calc(7px * var(--conversation-scale, 1));
 }
 .conversation-attachments {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: calc(8px * var(--conversation-scale, 1));
 }
 .conversation-attachments > span {
   position: relative;
@@ -165,30 +291,30 @@
   border: 1px solid var(--border);
   background: transparent;
   padding: 0;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--conversation-scale, 1));
   overflow: hidden;
   cursor: zoom-in;
 }
 .conversation-image img {
-  width: 66px;
-  height: 52px;
+  width: calc(66px * var(--conversation-scale, 1));
+  height: calc(52px * var(--conversation-scale, 1));
   display: block;
   object-fit: cover;
 }
 .conversation-attachments .conversation-remove {
   position: absolute;
-  right: -4px;
-  top: -4px;
-  width: 18px;
-  height: 18px;
+  right: calc(-4px * var(--conversation-scale, 1));
+  top: calc(-4px * var(--conversation-scale, 1));
+  width: calc(18px * var(--conversation-scale, 1));
+  height: calc(18px * var(--conversation-scale, 1));
   background: var(--bg);
   color: var(--text);
-  font-size: 14px;
+  font-size: calc(14px * var(--conversation-scale, 1));
 }
 .conversation-preview {
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: calc(12px * var(--conversation-scale, 1));
   background: var(--bg);
 }
 .conversation-preview::backdrop {
@@ -202,15 +328,15 @@
 }
 .conversation-preview button {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: calc(8px * var(--conversation-scale, 1));
+  right: calc(8px * var(--conversation-scale, 1));
   background: var(--bg);
 }
 
 .conversation-message pre {
   overflow-x: auto;
-  padding: 12px 14px;
-  border-radius: 8px;
+  padding: calc(12px * var(--conversation-scale, 1)) calc(14px * var(--conversation-scale, 1));
+  border-radius: calc(8px * var(--conversation-scale, 1));
   background: var(--panel);
   border: 1px solid var(--border);
   white-space: pre;
@@ -221,155 +347,9 @@
     monospace;
 }
 .conversation-message > code {
-  padding: 1px 4px;
-  border-radius: 4px;
+  padding: 1px calc(4px * var(--conversation-scale, 1));
+  border-radius: calc(4px * var(--conversation-scale, 1));
   background: var(--panel);
-}
-
-.conversation-activity {
-  border-inline-start: 2px solid var(--border);
-  padding: 3px 12px;
-  color: color-mix(in srgb, var(--text) 76%, var(--bg));
-  font-size: 13px;
-  min-width: 0;
-}
-.conversation-activity summary {
-  cursor: pointer;
-  overflow-wrap: anywhere;
-}
-.conversation-activity-label {
-  display: block;
-  margin-top: 8px;
-  font-size: 11px;
-}
-.conversation-activity pre {
-  white-space: pre-wrap;
-  max-height: 18rem;
-  overflow: auto;
-  margin: 3px 0 8px;
-}
-.conversation-reasoning-text {
-  margin: 6px 0 2px;
-}
-.conversation-tool-error {
-  color: var(--danger, #e69182);
-}
-
-.conversation-group {
-  min-width: 0;
-  color: color-mix(in srgb, var(--text) 80%, var(--bg));
-}
-.conversation-group > summary {
-  width: fit-content;
-  cursor: pointer;
-  font-weight: 550;
-  font-size: 12px;
-}
-.conversation-group > summary::marker {
-  color: color-mix(in srgb, var(--text) 65%, var(--bg));
-}
-.conversation-steps {
-  margin-top: 10px;
-  display: grid;
-  gap: 8px;
-}
-.conversation-steps > .conversation-assistant {
-  margin: 0;
-  padding: 5px 12px;
-  border-inline-start: 2px solid var(--border);
-  border-radius: 0;
-  background: transparent;
-  font-size: 13px;
-}
-.conversation-activity {
-  --activity-color: #a3bacf;
-  border-inline-start-color: color-mix(in srgb, var(--activity-color) 27%, var(--panel));
-}
-.activity-command {
-  --activity-color: #82d4b0;
-}
-.activity-file {
-  --activity-color: #9ccafa;
-}
-.activity-reasoning {
-  --activity-color: #c0a2e9;
-}
-.conversation-activity-heading {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  color: var(--text);
-  min-width: 0;
-}
-.conversation-activity-heading strong {
-  font-weight: 550;
-}
-.conversation-activity-heading svg {
-  width: 15px;
-  height: 15px;
-  flex: none;
-  align-self: flex-start;
-  margin-top: 2px;
-  stroke: var(--activity-color);
-  fill: none;
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.conversation-activity-heading::-webkit-details-marker {
-  display: none;
-}
-summary.conversation-activity-heading::after {
-  content: "";
-  flex: none;
-  width: 5px;
-  height: 5px;
-  align-self: center;
-  border-right: 1px solid currentColor;
-  border-bottom: 1px solid currentColor;
-  transform: rotate(-45deg);
-  opacity: 0.65;
-}
-details[open] > .conversation-activity-heading::after {
-  transform: rotate(45deg);
-}
-.conversation-tool-error {
-  flex: none;
-  white-space: nowrap;
-  font-weight: 600;
-}
-.conversation-group summary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
-.conversation-settings {
-  margin: 8px 2px 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  font-size: 11px;
-  line-height: 1.5;
-}
-.conversation-settings > div {
-  display: inline-flex;
-  align-items: baseline;
-  max-width: 100%;
-  gap: 5px;
-  padding: 2px 8px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 7px;
-}
-.conversation-settings dt {
-  color: color-mix(in srgb, var(--text) 68%, var(--bg));
-}
-.conversation-settings dd {
-  margin: 0;
-  font-weight: 550;
-  overflow-wrap: anywhere;
-}
-.conversation-full-access dd {
-  color: #f0bb86;
 }
 
 .pane--conversation > .pane-body {
@@ -389,28 +369,21 @@ details[open] > .conversation-activity-heading::after {
   min-width: 0;
   max-width: 100%;
 }
-.conversation-steps {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 4px;
-}
 .conversation-message,
 .conversation-group,
 .conversation-activity {
   flex: none;
   box-sizing: border-box;
 }
-.conversation-turns > .conversation-assistant {
-  align-self: stretch;
-  padding: 4px 2px;
-  background: transparent;
-  color: var(--text);
-}
-.conversation-assistant,
-.conversation-reasoning-text {
+.conversation-assistant {
   white-space: normal;
   line-height: 1.65;
+}
+.conversation-turns > .conversation-assistant {
+  align-self: stretch;
+  padding: calc(4px * var(--conversation-scale, 1)) calc(2px * var(--conversation-scale, 1));
+  background: transparent;
+  color: var(--text);
 }
 .conversation-message :is(p, ul, ol, blockquote, h3, h4, h5, h6) {
   margin: 0 0 0.72em;
@@ -440,31 +413,31 @@ details[open] > .conversation-activity-heading::after {
 }
 .conversation-message blockquote {
   border-inline-start: 2px solid var(--border);
-  padding-inline-start: 12px;
+  padding-inline-start: calc(12px * var(--conversation-scale, 1));
 }
 .conversation-message :not(pre) > code {
-  border-radius: 4px;
-  padding: 1px 4px;
+  border-radius: calc(4px * var(--conversation-scale, 1));
+  padding: 1px calc(4px * var(--conversation-scale, 1));
   background: var(--panel);
 }
 .conversation-table {
   max-width: 100%;
   overflow-x: auto;
-  margin-block: 12px;
+  margin-block: calc(12px * var(--conversation-scale, 1));
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--conversation-scale, 1));
 }
 .conversation-table table {
   border-collapse: collapse;
   width: 100%;
   text-align: start;
   line-height: 1.5;
-  font-size: 13px;
+  font-size: calc(13px * var(--conversation-scale, 1));
 }
 .conversation-table :is(th, td) {
   min-width: 6.5em;
   vertical-align: top;
-  padding: 8px 12px;
+  padding: calc(8px * var(--conversation-scale, 1)) calc(12px * var(--conversation-scale, 1));
   border-bottom: 1px solid var(--border);
 }
 .conversation-table th {
@@ -479,95 +452,345 @@ details[open] > .conversation-activity-heading::after {
   max-width: 100%;
   box-sizing: border-box;
   font:
-    12px/1.6 ui-monospace,
+    calc(12px * var(--conversation-scale, 1))/1.6 ui-monospace,
     monospace;
 }
-.conversation-activity-heading {
-  padding: 3px 0;
-  min-height: 22px;
-  align-items: center;
-  white-space: normal;
-}
-.conversation-activity-heading strong {
-  min-width: 0;
-}
-.conversation-activity-heading svg {
-  align-self: center;
-  margin: 0;
-}
-.conversation-activity pre {
-  max-height: 16rem;
-  overflow: auto;
-  white-space: pre;
-}
 .conversation-permission {
-  padding: 14px 16px;
-  margin-bottom: 10px;
-  border: 1px solid color-mix(in srgb, #deac72 36%, var(--border));
-  border-radius: 9px;
-  background: var(--panel);
-  max-height: 50vh;
+  max-height: min(62vh, calc(560px * var(--conversation-scale, 1)));
+  margin-bottom: calc(10px * var(--conversation-scale, 1));
+  padding: calc(16px * var(--conversation-scale, 1)) calc(16px * var(--conversation-scale, 1))
+    calc(10px * var(--conversation-scale, 1));
   overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--border));
+  border-radius: calc(14px * var(--conversation-scale, 1));
+  background: color-mix(in srgb, var(--accent) 3%, var(--panel));
+  box-shadow: 0 14px 34px -18px rgb(0 0 0 / 70%);
+  scrollbar-width: thin;
+  scrollbar-color: var(--row-border-hover) transparent;
+  animation: conversation-prompt-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.conversation-permission h3 {
-  margin: 0 0 6px;
-  font-size: 15px;
+@keyframes conversation-prompt-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
-.conversation-permission-context {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: 13px;
-}
-.conversation-permission-actions {
-  margin: 12px 0 4px;
+.conversation-prompt-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: calc(6px * var(--conversation-scale, 1));
+  margin: 0 0 calc(12px * var(--conversation-scale, 1));
+  padding: 0;
+  list-style: none;
+  counter-reset: prompt-tab;
 }
-.conversation-permission button {
-  border: 1px solid var(--border);
-  background: var(--bg);
+.conversation-prompt-tabs li {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6px * var(--conversation-scale, 1));
+  padding: calc(2px * var(--conversation-scale, 1)) calc(9px * var(--conversation-scale, 1))
+    calc(2px * var(--conversation-scale, 1)) calc(6px * var(--conversation-scale, 1));
+  border-radius: calc(999px * var(--conversation-scale, 1));
+  font-size: calc(11.5px * var(--conversation-scale, 1));
+  font-weight: 550;
+  color: var(--row-muted);
+  background: color-mix(in srgb, var(--text) 6%, var(--panel));
+  counter-increment: prompt-tab;
+}
+.conversation-prompt-tabs li::before {
+  content: counter(prompt-tab);
+  display: grid;
+  place-items: center;
+  width: calc(15px * var(--conversation-scale, 1));
+  height: calc(15px * var(--conversation-scale, 1));
+  border-radius: 50%;
+  font-size: calc(10px * var(--conversation-scale, 1));
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.conversation-prompt-tabs li.is-done {
   color: var(--text);
-  border-radius: 6px;
-  padding: 6px 10px;
+}
+.conversation-prompt-tabs li.is-done::before {
+  content: "";
+  background: var(--accent);
+  box-shadow: none;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M0 0h16v16H0z' fill='%23000'/%3E%3Cpath d='m4.5 8.2 2.3 2.3 4.7-5' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / contain luminance;
+}
+.conversation-permission h3 {
+  margin: 0 0 calc(4px * var(--conversation-scale, 1));
+  font-size: calc(15px * var(--conversation-scale, 1));
+  font-weight: 620;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.conversation-permission-context {
+  max-height: 11rem;
+  margin: calc(8px * var(--conversation-scale, 1)) 0 calc(2px * var(--conversation-scale, 1));
+  padding: calc(9px * var(--conversation-scale, 1)) calc(11px * var(--conversation-scale, 1));
+  overflow: auto;
+  border: 1px solid var(--row-border);
+  border-radius: calc(8px * var(--conversation-scale, 1));
+  background: var(--bg);
+  color: color-mix(in srgb, var(--text) 86%, var(--bg));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font:
+    calc(12px * var(--conversation-scale, 1))/1.55 ui-monospace,
+    "SF Mono",
+    Menlo,
+    monospace;
+}
+.conversation-permission-actions {
+  display: grid;
+  gap: calc(6px * var(--conversation-scale, 1));
+  margin: calc(12px * var(--conversation-scale, 1)) 0 0;
+}
+.conversation-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(11px * var(--conversation-scale, 1));
+  width: 100%;
+  margin: 0;
+  padding: calc(9px * var(--conversation-scale, 1)) calc(12px * var(--conversation-scale, 1))
+    calc(9px * var(--conversation-scale, 1)) calc(10px * var(--conversation-scale, 1));
+  border: 1px solid var(--row-border);
+  border-radius: calc(10px * var(--conversation-scale, 1));
+  background: var(--row-bg);
+  color: var(--text);
   font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease-out,
+    border-color 140ms ease-out;
+}
+button.conversation-choice:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--row-border));
+  background: color-mix(in srgb, var(--accent) 7%, var(--row-bg));
+}
+button.conversation-choice:hover .conversation-choice-key {
+  color: var(--bg);
+  background: var(--accent);
+  box-shadow: none;
+}
+.conversation-choice:focus-visible,
+.conversation-choice-input:focus-within {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--row-border));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.conversation-choice:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+.conversation-choice-key {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: calc(20px * var(--conversation-scale, 1));
+  height: calc(20px * var(--conversation-scale, 1));
+  margin-top: 0.5px;
+  border-radius: calc(6px * var(--conversation-scale, 1));
+  font-size: calc(11.5px * var(--conversation-scale, 1));
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--row-muted);
+  box-shadow: inset 0 0 0 1px var(--row-border-hover);
+  transition:
+    background-color 140ms ease-out,
+    color 140ms ease-out;
+}
+.conversation-choice-text {
+  display: grid;
+  gap: calc(2px * var(--conversation-scale, 1));
+  min-width: 0;
+  line-height: 1.4;
+}
+.conversation-choice-label {
+  font-size: calc(13.5px * var(--conversation-scale, 1));
+  font-weight: 560;
+}
+.conversation-choice-detail {
+  font-size: calc(12.5px * var(--conversation-scale, 1));
+  color: var(--row-muted);
+  text-wrap: pretty;
+}
+.conversation-choice-input {
+  align-items: center;
+  padding-block: calc(5px * var(--conversation-scale, 1));
+  cursor: text;
+}
+.conversation-choice-input input {
+  flex: 1;
+  min-width: 0;
+  padding: calc(4px * var(--conversation-scale, 1)) 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: calc(13.5px * var(--conversation-scale, 1));
+}
+.conversation-choice-input input::placeholder {
+  color: var(--row-faint);
+}
+.conversation-choice-input button {
+  flex: none;
+  padding: calc(4px * var(--conversation-scale, 1)) calc(11px * var(--conversation-scale, 1));
+  border: 0;
+  border-radius: calc(7px * var(--conversation-scale, 1));
+  background: var(--text);
+  color: var(--bg);
+  font: inherit;
+  font-size: calc(12.5px * var(--conversation-scale, 1));
+  font-weight: 600;
   cursor: pointer;
 }
-.conversation-permission button:hover {
-  border-color: var(--accent);
+.conversation-choice-input:has(input:placeholder-shown) button {
+  opacity: 0.35;
+  cursor: default;
 }
-.conversation-permission button:focus-visible {
-  outline: 2px solid var(--accent);
+.conversation-permission-foot {
+  display: flex;
+  align-items: center;
+  gap: calc(14px * var(--conversation-scale, 1));
+  margin-top: calc(8px * var(--conversation-scale, 1));
 }
-.conversation-permission .conversation-open-native {
-  background: transparent;
-  padding: 4px 0;
+.conversation-permission-foot button {
+  padding: calc(4px * var(--conversation-scale, 1)) 0;
   border: 0;
-  font-size: 12px;
-  text-decoration: underline;
+  background: transparent;
+  color: var(--row-muted);
+  font: inherit;
+  font-size: calc(12px * var(--conversation-scale, 1));
+  cursor: pointer;
+}
+.conversation-permission-foot button:hover {
+  color: var(--text);
+}
+.conversation-permission-foot button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: calc(4px * var(--conversation-scale, 1));
+}
+.conversation-permission-foot .conversation-open-native {
+  margin-inline-start: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .conversation-permission {
+    animation: none;
+  }
 }
 .conversation-native-preview {
   max-height: 40vh;
   overflow: auto;
-  margin: 0 0 10px;
-  padding: 10px;
+  margin: 0 0 calc(10px * var(--conversation-scale, 1));
+  padding: calc(10px * var(--conversation-scale, 1));
   background: var(--panel);
   color: var(--text);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--conversation-scale, 1));
   font:
-    12px/1.55 ui-monospace,
+    calc(12px * var(--conversation-scale, 1))/1.55 ui-monospace,
     monospace;
   white-space: pre;
 }
-.activity-command .conversation-activity-heading strong,
-.activity-file .conversation-activity-heading strong,
-.activity-tool .conversation-activity-heading strong {
-  flex: 0 1 auto;
-  max-width: 100%;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
 .conversation-message :is(h5, h6) {
   font-size: 1em;
+}
+
+.conversation-slash {
+  position: absolute;
+  inset: auto 0 calc(100% + calc(8px * var(--conversation-scale, 1)));
+  z-index: 3;
+  max-height: min(340px, 46vh);
+  padding: calc(6px * var(--conversation-scale, 1));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid color-mix(in srgb, var(--text) 10%, var(--border));
+  border-radius: calc(14px * var(--conversation-scale, 1));
+  background: color-mix(in srgb, var(--text) 3%, var(--panel));
+  box-shadow:
+    0 18px 40px -12px rgb(0 0 0 / 60%),
+    0 3px 10px rgb(0 0 0 / 35%);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+  animation: conversation-menu-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.conversation-slash[hidden] {
+  display: none;
+}
+.conversation-slash-option {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: calc(10px * var(--conversation-scale, 1));
+  padding: calc(7px * var(--conversation-scale, 1)) calc(10px * var(--conversation-scale, 1));
+  border-radius: calc(8px * var(--conversation-scale, 1));
+  cursor: pointer;
+  font-size: calc(13px * var(--conversation-scale, 1));
+  line-height: 1.4;
+}
+.conversation-slash-option[aria-selected="true"] {
+  background: color-mix(in srgb, var(--text) 8%, var(--panel));
+}
+.conversation-slash-name {
+  font:
+    500 calc(12.5px * var(--conversation-scale, 1))/1.4 ui-monospace,
+    "SF Mono",
+    Menlo,
+    monospace;
+  color: var(--text);
+  white-space: nowrap;
+}
+.conversation-slash-name mark {
+  background: none;
+  color: var(--accent);
+  font-weight: 650;
+}
+.conversation-slash-hint {
+  font:
+    calc(12px * var(--conversation-scale, 1))/1.4 ui-monospace,
+    "SF Mono",
+    Menlo,
+    monospace;
+  color: var(--row-faint);
+  white-space: nowrap;
+}
+.conversation-slash-option:not(:has(.conversation-slash-hint)) .conversation-slash-description {
+  grid-column: 2 / 4;
+}
+.conversation-slash-description {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--row-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.conversation-slash-source {
+  max-width: 16ch;
+  overflow: hidden;
+  padding: 1px calc(7px * var(--conversation-scale, 1));
+  border-radius: calc(999px * var(--conversation-scale, 1));
+  background: color-mix(in srgb, var(--text) 6%, var(--panel));
+  color: var(--row-faint);
+  font-size: calc(11px * var(--conversation-scale, 1));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.conversation-slash-option:not(:has(.conversation-slash-source)) .conversation-slash-description {
+  grid-column-end: 5;
+}
+.conversation-slash-empty {
+  padding: calc(10px * var(--conversation-scale, 1));
+  color: var(--row-muted);
+  font-size: calc(12.5px * var(--conversation-scale, 1));
+}
+@media (prefers-reduced-motion: reduce) {
+  .conversation-slash {
+    animation: none;
+  }
 }

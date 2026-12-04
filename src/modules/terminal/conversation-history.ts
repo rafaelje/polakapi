@@ -162,8 +162,6 @@ export function withLiveTurns(
     if (reply?.role !== "assistant") return saved.concat(later);
     if (last.role === "assistant" && sameEvent(last, reply))
       return saved.slice(0, -1).concat(preferLongerReply(last, reply), later);
-    // A completed message can look very different after the TUI paints its Markdown.
-    // Only append another bubble when it follows that message or an intervening tool.
     const previous = current.slice(0, -1);
     const followsLast = previous.some((turn) => sameEvent(last, turn));
     if (

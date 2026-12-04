@@ -38,7 +38,22 @@ impl Settings {
                 self.effort = Some(effort.as_str().unwrap_or("default").into());
             }
             if let Some(access) = codex_access(settings) {
-                self.access = Some(access.into());
+                self.access = Some(
+                    if settings["approvals_reviewer"] == "auto_review"
+                        && !matches!(
+                            access,
+                            "read-only"
+                                | ":read-only"
+                                | "danger-full-access"
+                                | ":danger-full-access"
+                        )
+                    {
+                        "auto-review"
+                    } else {
+                        access
+                    }
+                    .into(),
+                );
             }
         } else if record["isSidechain"] != true && record["isMeta"] != true {
             match kind {

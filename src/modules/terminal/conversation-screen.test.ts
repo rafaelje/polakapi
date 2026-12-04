@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { Terminal } from "@xterm/xterm";
 import {
   ConversationViewport,
   conversationInput,
   projectConversation,
+  ScrollbackRows,
 } from "./conversation-screen";
 import { appendConversationEvents, withLiveTurns } from "./conversation-history";
 
@@ -31,6 +33,24 @@ describe("agent conversation projection", () => {
       ],
       input: "ready",
     });
+  });
+
+  it("drops the background padding agents paint after a sent prompt", () => {
+    const pad = " ".repeat(90);
+    const claude = projectConversation(
+      "claude",
+      rows("❯ Make it smooth" + pad, "  and fast" + pad, "⏺ On it.", rule, "❯", rule),
+      4,
+      2,
+    );
+    expect(claude.turns[0]).toEqual({ role: "user", text: "Make it smooth\nand fast" });
+    const codex = projectConversation(
+      "codex",
+      rows("› Make it smooth" + pad, "• On it.", "", "›", "? for shortcuts"),
+      3,
+      2,
+    );
+    expect(codex.turns[0]).toEqual({ role: "user", text: "Make it smooth" });
   });
 
   it("shows Claude tool calls and their output above the native prompt", () => {
@@ -111,6 +131,39 @@ describe("agent conversation projection", () => {
     expect(read("  >_ OpenAI Codex (v0.172.0)").turns).toEqual([]);
   });
 
+  it("stitches scrolled screens by a unique anchor without duplicating overlays or spinners", () => {
+    const viewport = new ConversationViewport();
+    const text = (rows: { text: string }[]) => rows.map((row) => row.text);
+    const page = (from: number, spinner: string) => [
+      ...Array.from({ length: 6 }, (_, i) => `  line ${from + i}`),
+      `  ${spinner} Thinking… (esc to interrupt)`,
+    ];
+    viewport.update(rows(...page(0, "✻")));
+    expect(text(viewport.update(rows(...page(2, "✶"))))).toEqual([
+      "  line 0",
+      "  line 1",
+      ...page(2, "✶"),
+    ]);
+    const overlay = rows("  Do you want to proceed?", "  1. Yes", "  2. No");
+    viewport.update(overlay);
+    expect(text(viewport.update(rows(...page(2, "✢"))))).toEqual([
+      "  line 0",
+      "  line 1",
+      ...page(2, "✢"),
+    ]);
+    const repeated = rows("  ok", "  ok", "  ok", "  ok");
+    viewport.update(repeated);
+    expect(text(viewport.update(rows("  ok", "  ok", "  ok", "  ok", "  ok")))).toEqual([
+      "  line 0",
+      "  line 1",
+      "  ok",
+      "  ok",
+      "  ok",
+      "  ok",
+      "  ok",
+    ]);
+  });
+
   it("preserves the exact saved Markdown while a later turn streams", () => {
     const saved = [
       { role: "user", text: "First" },
@@ -176,5 +229,41 @@ describe("agent conversation projection", () => {
     const input = conversationInput("one\r\ntwo\x1b[201~\x03");
     expect(input).toBe("\x1b[200~one\ntwo[201~\x1b[201~\r");
     expect(() => conversationInput("\x00\x04")).toThrow();
+  });
+});
+
+describe("ScrollbackRows", () => {
+  const write = (term: Terminal, data: string) =>
+    new Promise<void>((done) => term.write(data, done));
+  const lines = (from: number, count: number) =>
+    Array.from({ length: count }, (_, i) => `line ${from + i}`).join("\r\n") + "\r\n";
+
+  it("matches a full read while the buffer trims, resizes, clears and switches screens", async () => {
+    const term = new Terminal({ allowProposedApi: true, cols: 40, rows: 6, scrollback: 50 });
+    const cached = new ScrollbackRows();
+    const same = () => expect(cached.read(term)).toEqual(new ScrollbackRows().read(term));
+    try {
+      await write(term, lines(0, 20));
+      same();
+      await write(term, lines(20, 3));
+      same();
+      await write(term, lines(23, 80));
+      same();
+      await write(term, lines(103, 1));
+      same();
+      term.resize(30, 6);
+      await write(term, lines(104, 2));
+      same();
+      term.resize(30, 9);
+      same();
+      await write(term, "\x1b[2J\x1b[3J\x1b[H" + lines(200, 4));
+      same();
+      await write(term, "\x1b[?1049h" + lines(300, 3));
+      same();
+      await write(term, "\x1b[?1049l" + lines(400, 2));
+      same();
+    } finally {
+      term.dispose();
+    }
   });
 });

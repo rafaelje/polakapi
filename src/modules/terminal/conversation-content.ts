@@ -1,4 +1,4 @@
-import { marked, type Token, type MarkedToken } from "marked";
+import { marked, type Token, type MarkedToken, type Tokens } from "marked";
 import type { ConversationFileLinks } from "./conversation-file-links";
 import { terminalTables } from "./conversation-tables";
 import { conversationLink, linkify, markdownTarget } from "./conversation-links";
@@ -163,6 +163,100 @@ function tokensContent(tokens: Token[], files?: ConversationFileLinks): Document
     }
   }
   return fragment;
+}
+
+interface Block {
+  key: string;
+  nodes: ChildNode[];
+  items?: Block[];
+}
+
+const rendered = new WeakMap<Node, Block[]>();
+
+function syncNodes(parent: Node, nodes: readonly ChildNode[]): void {
+  let next = parent.firstChild;
+  for (const node of nodes) {
+    if (node !== next) parent.insertBefore(node, next);
+    next = node.nextSibling;
+  }
+  while (next) {
+    const stale = next;
+    next = next.nextSibling;
+    parent.removeChild(stale);
+  }
+}
+
+function sameShell(a: Node, b: Node): a is HTMLElement {
+  if (!(a instanceof HTMLElement) || !(b instanceof HTMLElement) || a.tagName !== b.tagName)
+    return false;
+  if (a.attributes.length !== b.attributes.length) return false;
+  for (const { name, value } of b.attributes) if (a.getAttribute(name) !== value) return false;
+  return true;
+}
+
+function listItem(
+  item: Tokens.ListItem,
+  previous: Block | undefined,
+  files?: ConversationFileLinks,
+) {
+  if (previous?.key === item.raw) return previous;
+  const li = document.createElement("li");
+  li.append(tokensContent(item.tokens, files));
+  if (previous && sameShell(previous.nodes[0], li)) {
+    updateConversationMessage(previous.nodes[0], li);
+    return { key: item.raw, nodes: previous.nodes };
+  }
+  return { key: item.raw, nodes: [li] };
+}
+
+function block(token: Token, previous: Block | undefined, files?: ConversationFileLinks): Block {
+  if (previous?.key === token.raw) return previous;
+  if (token.type === "list") {
+    const list = token as Tokens.List;
+    const tag = list.ordered ? "OL" : "UL";
+    const reuse = previous?.items && previous.nodes[0] instanceof HTMLElement;
+    const el =
+      reuse && (previous.nodes[0] as HTMLElement).tagName === tag
+        ? (previous.nodes[0] as HTMLElement)
+        : document.createElement(tag);
+    if (el instanceof HTMLOListElement && typeof list.start === "number") el.start = list.start;
+    const old = el === previous?.nodes[0] ? previous.items : undefined;
+    const items = list.items.map((item, i) => listItem(item, old?.[i], files));
+    syncNodes(
+      el,
+      items.flatMap((item) => item.nodes),
+    );
+    return { key: token.raw, nodes: [el], items };
+  }
+  const nodes = [...tokensContent([token], files).childNodes];
+  if (
+    previous?.nodes.length === 1 &&
+    nodes.length === 1 &&
+    sameShell(previous.nodes[0], nodes[0])
+  ) {
+    updateConversationMessage(previous.nodes[0], nodes[0]);
+    return { key: token.raw, nodes: previous.nodes };
+  }
+  return { key: token.raw, nodes };
+}
+
+export function renderMarkdown(
+  parent: HTMLElement,
+  text: string,
+  files?: ConversationFileLinks,
+): void {
+  const tokens = marked
+    .lexer(terminalTables(text), { gfm: true })
+    .filter((token) => token.type !== "space");
+  const previous = rendered
+    .get(parent)
+    ?.map((entry) => (entry.nodes.every((node) => node.parentNode === parent) ? entry : undefined));
+  const blocks = tokens.map((token, i) => block(token, previous?.[i], files));
+  syncNodes(
+    parent,
+    blocks.flatMap((entry) => entry.nodes),
+  );
+  rendered.set(parent, blocks);
 }
 
 export function renderConversationText(

@@ -1,0 +1,193 @@
+.conversation-menu {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  margin: 0;
+  padding: calc(6px * var(--conversation-scale, 1));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 3%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--text) 10%, var(--border));
+  border-radius: calc(12px * var(--conversation-scale, 1));
+  box-shadow:
+    0 18px 40px -12px rgb(0 0 0 / 60%),
+    0 3px 10px rgb(0 0 0 / 35%);
+  font: calc(13px * var(--conversation-scale, 1))/1.4
+    var(--conversation-font, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+.conversation-menu:popover-open {
+  animation: conversation-menu-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes conversation-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+}
+.conversation-menu[hidden] {
+  display: none;
+}
+.conversation-menu:focus-visible {
+  outline: none;
+}
+.conversation-menu fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.conversation-menu fieldset:has(+ fieldset) {
+  margin-bottom: calc(6px * var(--conversation-scale, 1));
+  padding-bottom: calc(6px * var(--conversation-scale, 1));
+  border-bottom: 1px solid var(--border);
+}
+.conversation-menu legend {
+  padding: calc(6px * var(--conversation-scale, 1)) calc(10px * var(--conversation-scale, 1))
+    calc(4px * var(--conversation-scale, 1));
+  font-size: calc(11px * var(--conversation-scale, 1));
+  font-weight: 600;
+  color: color-mix(in srgb, var(--text) 56%, var(--panel));
+}
+.conversation-menu input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.conversation-option {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: calc(10px * var(--conversation-scale, 1));
+  padding: calc(7px * var(--conversation-scale, 1)) calc(10px * var(--conversation-scale, 1));
+  border-radius: calc(8px * var(--conversation-scale, 1));
+  cursor: pointer;
+}
+.conversation-option > svg:first-child {
+  margin-top: 1px;
+  color: color-mix(in srgb, var(--text) 62%, var(--panel));
+}
+.conversation-option:hover {
+  background: color-mix(in srgb, var(--text) 7%, var(--panel));
+}
+.conversation-option:has(input:focus-visible) {
+  background: color-mix(in srgb, var(--text) 7%, var(--panel));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+.conversation-option-text {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+.conversation-option-name {
+  font-weight: 500;
+}
+.conversation-option-detail {
+  font-size: calc(11.5px * var(--conversation-scale, 1));
+  color: color-mix(in srgb, var(--text) 58%, var(--panel));
+}
+.conversation-option-check {
+  margin-top: 1px;
+  color: var(--accent);
+  visibility: hidden;
+}
+.conversation-option:has(input:checked) .conversation-option-check {
+  visibility: visible;
+}
+.conversation-option:has(input:checked) > svg:first-child {
+  color: var(--text);
+}
+.conversation-option-risky .conversation-option-name,
+.conversation-option-risky > svg:first-child {
+  color: #f0bb86;
+}
+.conversation-segments {
+  display: grid;
+  grid-template-columns: repeat(var(--segments), minmax(0, 1fr));
+  gap: calc(2px * var(--conversation-scale, 1));
+  margin: calc(2px * var(--conversation-scale, 1)) calc(6px * var(--conversation-scale, 1))
+    calc(4px * var(--conversation-scale, 1));
+  padding: calc(3px * var(--conversation-scale, 1));
+  border-radius: calc(9px * var(--conversation-scale, 1));
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.conversation-segments label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: calc(26px * var(--conversation-scale, 1));
+  border-radius: calc(6px * var(--conversation-scale, 1));
+  font-size: calc(12px * var(--conversation-scale, 1));
+  color: color-mix(in srgb, var(--text) 66%, var(--panel));
+  cursor: pointer;
+  transition:
+    background-color 140ms ease-out,
+    color 140ms ease-out;
+}
+.conversation-segments label:hover {
+  color: var(--text);
+}
+.conversation-segments label:has(input:checked) {
+  color: var(--text);
+  font-weight: 550;
+  background: color-mix(in srgb, var(--text) 11%, var(--panel));
+  box-shadow: 0 1px 2px rgb(0 0 0 / 40%);
+}
+.conversation-segments label:has(input:focus-visible) {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+.conversation-menu fieldset:disabled .conversation-option,
+.conversation-menu fieldset:disabled .conversation-segments label,
+.conversation-menu input:disabled + * {
+  cursor: default;
+}
+.conversation-menu fieldset:disabled .conversation-option:hover {
+  background: none;
+}
+.conversation-option:has(input:disabled),
+.conversation-segments label:has(input:disabled) {
+  opacity: 0.55;
+  cursor: default;
+}
+.conversation-option:has(input:disabled:checked),
+.conversation-segments label:has(input:disabled:checked) {
+  opacity: 0.85;
+}
+.conversation-menu-busy .conversation-option:has(input:disabled),
+.conversation-menu-busy .conversation-segments label:has(input:disabled) {
+  opacity: 0.4;
+}
+.conversation-menu-note {
+  margin: calc(6px * var(--conversation-scale, 1)) 0 0;
+  padding: calc(8px * var(--conversation-scale, 1)) calc(10px * var(--conversation-scale, 1))
+    calc(4px * var(--conversation-scale, 1));
+  border-top: 1px solid var(--border);
+  font-size: calc(11.5px * var(--conversation-scale, 1));
+  line-height: 1.45;
+  color: color-mix(in srgb, var(--text) 56%, var(--panel));
+  text-wrap: pretty;
+}
+.conversation-menu-status:empty {
+  display: none;
+}
+.conversation-menu-status {
+  margin: 0 0 calc(4px * var(--conversation-scale, 1));
+  padding: calc(7px * var(--conversation-scale, 1)) calc(10px * var(--conversation-scale, 1));
+  border-radius: calc(8px * var(--conversation-scale, 1));
+  font-size: calc(12px * var(--conversation-scale, 1));
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 6%, var(--panel));
+}
+@media (prefers-reduced-motion: reduce) {
+  .conversation-menu:popover-open,
+  .conversation-pick[aria-busy] .conversation-pick-name {
+    animation: none;
+  }
+  .conversation-pick-chevron {
+    transition: none;
+  }
+}

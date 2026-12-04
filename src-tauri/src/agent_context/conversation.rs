@@ -112,7 +112,6 @@ fn read_page(path: &Path, session_id: String, cursor: Option<Cursor>, codex: boo
     let mut line = Vec::new();
     while offset < length && offset - start < 1024 * 1024 {
         line.clear();
-        // Tool results and inline images can be much larger than a page of chat.
         let bytes = input
             .by_ref()
             .take(2 * 1024 * 1024)
@@ -122,10 +121,9 @@ fn read_page(path: &Path, session_id: String, cursor: Option<Cursor>, codex: boo
             if bytes < 2 * 1024 * 1024 {
                 break;
             }
-            let skipped = input.skip_until(b'\n').ok()? as u64;
-            if skipped == 0 {
+            let Some(skipped) = skip_line(&mut input) else {
                 break;
-            }
+            };
             offset += bytes + skipped;
             continue;
         }
@@ -150,6 +148,25 @@ fn read_page(path: &Path, session_id: String, cursor: Option<Cursor>, codex: boo
         turns,
         settings,
     })
+}
+
+fn skip_line(input: &mut impl BufRead) -> Option<u64> {
+    let mut skipped = 0;
+    loop {
+        let buffer = input.fill_buf().ok()?;
+        if buffer.is_empty() {
+            return None;
+        }
+        let (used, done) = buffer
+            .iter()
+            .position(|&b| b == b'\n')
+            .map_or((buffer.len(), false), |end| (end + 1, true));
+        input.consume(used);
+        skipped += used as u64;
+        if done {
+            return Some(skipped);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -197,5 +214,20 @@ mod tests {
         let reset = read_page(f.path(), "B".into(), Some(next.cursor), false).unwrap();
         assert!(reset.reset);
         assert_eq!(reset.turns.len(), 3);
+    }
+
+    #[test]
+    fn waits_for_an_oversized_record_to_finish_before_skipping_it() {
+        let mut f = tempfile::NamedTempFile::new().unwrap();
+        write!(f, "{}", "x".repeat(3 * 1024 * 1024)).unwrap();
+        let partial = read_page(f.path(), "A".into(), None, false).unwrap();
+        assert_eq!(partial.cursor.offset, 0);
+        writeln!(f).unwrap();
+        writeln!(f, r#"{{"type":"user","message":{{"content":"after"}}}}"#).unwrap();
+        let skipped = read_page(f.path(), "A".into(), Some(partial.cursor), false).unwrap();
+        assert!(skipped.turns.is_empty() && skipped.more);
+        let next = read_page(f.path(), "A".into(), Some(skipped.cursor), false).unwrap();
+        assert_eq!(next.turns.len(), 1);
+        assert_eq!(next.turns[0].text, "after");
     }
 }

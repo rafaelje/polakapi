@@ -1,3 +1,4 @@
+import { fillHeading, svgIcon, toolHeading, toolKind } from "./conversation-activity";
 import type { ConversationTurn } from "./conversation-screen";
 
 function syncChildren(parent: HTMLElement, children: HTMLElement[]): boolean {
@@ -31,10 +32,47 @@ function sameTurn(a: ConversationTurn, b: ConversationTurn): boolean {
   );
 }
 
+class CommandRun {
+  readonly el = document.createElement("details");
+  readonly items = document.createElement("div");
+  private readonly summary = document.createElement("summary");
+  private signature = "";
+
+  constructor() {
+    this.el.className = "conversation-activity conversation-run activity-command";
+    this.summary.className = "conversation-activity-heading";
+    this.items.className = "conversation-run-items";
+    this.el.append(this.summary, this.items);
+  }
+
+  update(steps: ConversationTurn[], elements: HTMLElement[]): boolean {
+    const headings = steps.map(toolHeading);
+    const last = headings[headings.length - 1];
+    const parts = {
+      icon: "command" as const,
+      verb: steps.length + " commands",
+      target: last.target,
+      code: last.code,
+      running: headings.some((heading) => heading.running),
+      failed: headings.some((heading) => heading.failed),
+    };
+    const signature = JSON.stringify(parts);
+    let changed = false;
+    if (signature !== this.signature) {
+      this.signature = signature;
+      fillHeading(this.summary, parts, true);
+      changed = true;
+    }
+    return syncChildren(this.items, elements) || changed;
+  }
+}
+
 class ActivityGroup {
   readonly el = document.createElement("details");
   readonly items = document.createElement("div");
   private readonly summary = document.createElement("summary");
+  private readonly label = document.createElement("span");
+  private runs = new Map<number, CommandRun>();
   private autoOpen = false;
   private manual = false;
 
@@ -44,10 +82,15 @@ class ActivityGroup {
     this.summary.addEventListener("click", () => {
       this.manual = true;
     });
+    this.summary.append(svgIcon("chevron", "conversation-group-chevron"), this.label);
     this.el.append(this.summary, this.items);
   }
 
-  update(steps: ConversationTurn[], active: boolean): boolean {
+  noteManual(): void {
+    if (this.el.open !== this.autoOpen) this.manual = true;
+  }
+
+  update(steps: ConversationTurn[], elements: HTMLElement[], active: boolean): boolean {
     const tools = steps.filter((step) => step.role === "tool").length;
     const messages = steps.filter(
       (step) => step.role === "reasoning" || step.role === "assistant",
@@ -62,17 +105,38 @@ class ActivityGroup {
       .filter(Boolean)
       .join(", ");
     let changed = false;
-    if (this.summary.textContent !== label) {
-      this.summary.textContent = label;
+    if (this.label.textContent !== label) {
+      this.label.textContent = label;
       changed = true;
     }
-    if (this.el.open !== this.autoOpen) this.manual = true;
+    if (this.el.classList.contains("is-live") !== active) {
+      this.el.classList.toggle("is-live", active);
+      changed = true;
+    }
+    this.noteManual();
     if (!this.manual && this.el.open !== active) {
       this.el.open = active;
       this.autoOpen = active;
       changed = true;
     }
-    return changed;
+    const children: HTMLElement[] = [];
+    const runs = new Map<number, CommandRun>();
+    let i = 0;
+    while (i < steps.length) {
+      let end = i;
+      while (end < steps.length && toolKind(steps[end]) === "command") end++;
+      if (end - i < 2) {
+        children.push(elements[i++]);
+        continue;
+      }
+      const run = this.runs.get(i) ?? new CommandRun();
+      changed = run.update(steps.slice(i, end), elements.slice(i, end)) || changed;
+      runs.set(i, run);
+      children.push(run.el);
+      i = end;
+    }
+    this.runs = runs;
+    return syncChildren(this.items, children) || changed;
   }
 }
 
@@ -80,6 +144,7 @@ export class ConversationTimeline {
   private entries: { turn: ConversationTurn; el: HTMLElement }[] = [];
   private groups = new Map<string, ActivityGroup>();
   private session: string | null = null;
+  private working = false;
 
   constructor(
     private readonly list: HTMLElement,
@@ -93,6 +158,15 @@ export class ConversationTimeline {
       this.session = session;
     }
     let changed = false;
+    if (
+      working === this.working &&
+      turns.length === this.entries.length &&
+      turns.every((turn, i) => sameTurn(this.entries[i].turn, turn))
+    ) {
+      for (const group of this.groups.values()) group.noteManual();
+      return false;
+    }
+    this.working = working;
     const entries = turns.map((turn, i) => {
       const previous = this.entries[i];
       if (previous && sameTurn(previous.turn, turn)) return previous;
@@ -128,11 +202,11 @@ export class ConversationTimeline {
       if (steps.some((step) => step.role !== "assistant" || step.commentary)) {
         const key = occurrence + "\n" + prompt;
         const group = this.groups.get(key) ?? new ActivityGroup();
-        changed = group.update(steps, i === turns.length && (working || !final)) || changed;
         changed =
-          syncChildren(
-            group.items,
+          group.update(
+            steps,
             entries.slice(start, end).map((entry) => entry.el),
+            i === turns.length && (working || !final),
           ) || changed;
         groups.set(key, group);
         top.push(group.el);

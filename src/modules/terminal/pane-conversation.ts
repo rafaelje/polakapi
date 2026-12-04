@@ -1,12 +1,18 @@
+import { followAppearance } from "../settings/appearance-preferences";
 import { ConversationPermission } from "./conversation-permission";
+import { SlashMenu, type SlashCommand } from "./conversation-slash";
 import { invoke } from "../../shared/tauri/invoke";
 import { ConversationTimeline } from "./conversation-timeline";
 import {
   codexTitleSettings,
-  ConversationSettingsBar,
+  type ConversationDefaults,
   type ConversationSettings,
+  type ModelChoice,
 } from "./conversation-settings";
+import { ConversationControls, icon, ICONS } from "./conversation-controls";
+import { applySetting, type SettingChange } from "./conversation-driver";
 import { activityElement } from "./conversation-activity";
+import { appendMessageImages, PREVIEW_EVENT, splitImages } from "./conversation-images";
 import { ConversationFileLinks } from "./conversation-file-links";
 import { linkify } from "./conversation-links";
 import { ConversationHistory, withLiveTurns } from "./conversation-history";
@@ -19,20 +25,38 @@ import {
   ConversationViewport,
   readConversation,
   type ConversationAgent,
+  type ConversationScreen,
   type ConversationTurn,
 } from "./conversation-screen";
 import {
   imageButton,
   renderConversationText,
+  renderMarkdown,
   updateConversationMessage,
   type ConversationImage,
 } from "./conversation-content";
+import { formatPathsForShell } from "./terminal-drop";
 import {
   extractPastedImage,
   formatImagePathForShell,
   savePastedImage,
 } from "./terminal-image-paste";
+import { registerPaneDraft, type DraftInsertResult } from "./pane-input";
+import { agentPhase, watchAgentPhase } from "./agent-state";
 import "./pane-conversation.css";
+import "./conversation-menu.css";
+import "./conversation-activity.css";
+
+const HOOK_QUIET_MS = 4000;
+
+const IMAGE_PATH = /\.(png|jpe?g|gif|webp|bmp|tiff?|svg)$/i;
+const IMAGE_TYPES: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  tif: "image/tiff",
+  tiff: "image/tiff",
+  svg: "image/svg+xml",
+};
 
 interface ConversationHost {
   ptyId: string;
@@ -54,9 +78,18 @@ export class PaneConversation {
   private readonly files: ConversationFileLinks;
   private readonly nativePreview = document.createElement("pre");
   private readonly permission: ConversationPermission;
+  private readonly slash: SlashMenu;
   private defaults: ConversationSettings = {};
+  private models: ModelChoice[] = [];
+  private modelsLoaded = false;
   private defaultsRequested = false;
-  private readonly settings = new ConversationSettingsBar();
+  private readonly controls: ConversationControls;
+  private chosen: ConversationSettings = {};
+  private chosenAgainst: ConversationSettings = {};
+  private driving = false;
+  private quietSince = 0;
+  private quietTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly unwatchPhase: () => void;
   private readonly input: HTMLTextAreaElement;
   private readonly submit: HTMLButtonElement;
   private readonly status: HTMLElement;
@@ -74,6 +107,7 @@ export class PaneConversation {
   private sending = false;
   private pendingImages = 0;
   private disposed = false;
+  private name: string;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly host: ConversationHost) {
@@ -86,7 +120,8 @@ export class PaneConversation {
         ? () => codexTitleSettings(host.codexTitle!()).id
         : undefined,
     );
-    const name = host.agent === "claude" ? "Claude" : "Codex";
+    followAppearance();
+    const name = (this.name = host.agent === "claude" ? "Claude" : "Codex");
     this.view.className = "pane-conversation";
     this.view.setAttribute("aria-label", name + " conversation");
     this.view.hidden = true;
@@ -101,9 +136,8 @@ export class PaneConversation {
           <div class="conversation-attachments"></div>
           <textarea rows="1" aria-label="Message" placeholder="Describe a task or ask a question"></textarea>
           <div class="conversation-toolbar">
-            <button type="button" class="conversation-add" aria-label="Attach image" title="Attach image">+</button>
-            <span class="conversation-agent"></span>
-            <button type="button" class="conversation-send" aria-label="Send message" title="Send message (Enter)">↑</button>
+            <button type="button" class="conversation-add" aria-label="Attach image" title="Attach image"></button>
+            <button type="button" class="conversation-send" aria-label="Send message" title="Send message (Enter)"></button>
           </div>
         </div>
         <input type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/tiff,image/svg+xml" multiple hidden>
@@ -116,6 +150,7 @@ export class PaneConversation {
           : undefined,
       (data) => this.host.write(data),
       () => this.flip(),
+      this.name,
     );
     this.nativePreview.className = "conversation-native-preview";
     this.nativePreview.setAttribute("aria-label", "Live terminal screen");
@@ -129,7 +164,6 @@ export class PaneConversation {
       this.view.querySelector(".conversation-turns")!,
       (turn, existing) => this.renderTurn(turn, existing),
     );
-    this.view.querySelector(".conversation-compose")!.after(this.settings.el);
     this.attachments = this.view.querySelector(".conversation-attachments")!;
     this.input = this.view.querySelector("textarea")!;
     this.submit = this.view.querySelector(".conversation-send")!;
@@ -139,7 +173,16 @@ export class PaneConversation {
     this.dialog.onclick = (e) => {
       if (e.target === this.dialog) this.dialog.close();
     };
-    this.view.querySelector(".conversation-agent")!.textContent = name;
+    this.view.addEventListener(PREVIEW_EVENT, (event) =>
+      this.preview((event as CustomEvent<ConversationImage>).detail),
+    );
+    const add = this.view.querySelector<HTMLButtonElement>(".conversation-add")!;
+    add.append(icon(ICONS.image));
+    this.submit.append(icon(ICONS.send));
+    this.controls = new ConversationControls(host.agent, this.view, (change) =>
+      this.applySetting(change),
+    );
+    add.after(this.controls.model, this.controls.access);
     this.toggle.type = "button";
     this.toggle.className = "conversation-toggle";
     this.toggle.title = "Switch conversation view (" + (this.mac ? "⌘E" : "Ctrl+Shift+E") + ")";
@@ -148,8 +191,10 @@ export class PaneConversation {
     host.menu.before(this.toggle);
     host.body.after(this.view);
     host.pane.addEventListener("keydown", this.handleShortcut, true);
+    registerPaneDraft(host.pane, this);
+    this.unwatchPhase = watchAgentPhase(host.ptyId, () => this.changed());
     const picker = this.view.querySelector<HTMLInputElement>('input[type="file"]')!;
-    this.view.querySelector<HTMLButtonElement>(".conversation-add")!.onclick = () => picker.click();
+    add.onclick = () => picker.click();
     picker.onchange = () => {
       for (const file of Array.from(picker.files ?? [])) void this.attachImage(file);
       picker.value = "";
@@ -160,8 +205,21 @@ export class PaneConversation {
       event.preventDefault();
       void this.attachImage(image);
     };
+    this.slash = new SlashMenu(
+      this.input,
+      host.agent,
+      () =>
+        invoke<SlashCommand[]>(
+          "conversation_commands",
+          { ptyId: host.ptyId, agent: host.agent },
+          { toastOnError: false },
+        ),
+      () => void this.send(),
+    );
+    this.view.querySelector(".conversation-compose")!.append(this.slash.el);
     this.input.oninput = () => this.updateDraft();
     this.input.onkeydown = (event) => {
+      if (this.slash.handleKey(event)) return;
       if (
         event.key !== "Enter" ||
         event.shiftKey ||
@@ -233,6 +291,38 @@ export class PaneConversation {
     this.input.focus({ preventScroll: true });
   }
 
+  insertDraft(text: string): DraftInsertResult {
+    const state = this.draftState();
+    if (state !== "inserted") return state;
+    this.input.setRangeText(text, this.input.selectionStart, this.input.selectionEnd, "end");
+    this.updateDraft();
+    this.focus();
+    return "inserted";
+  }
+
+  dropPaths(paths: readonly string[]): DraftInsertResult {
+    const state = this.draftState();
+    if (state !== "inserted") return state;
+    const images = paths.filter((path) => IMAGE_PATH.test(path));
+    const others = paths.filter((path) => !IMAGE_PATH.test(path));
+    if (others.length) this.insertDraft(formatPathsForShell(others));
+    for (const path of images) void this.attachPath(path);
+    this.focus();
+    return "inserted";
+  }
+
+  private draftState(): DraftInsertResult {
+    if (!this.visible || this.disposed) return "hidden";
+    if (!this.input.disabled && !this.input.readOnly) return "inserted";
+    showToast(
+      this.input.disabled
+        ? "Answer the prompt before adding to your message."
+        : "Wait for the message to finish sending.",
+      "warning",
+    );
+    return "blocked";
+  }
+
   outputChanged(): void {
     this.saved.outputChanged();
     this.changed();
@@ -255,12 +345,15 @@ export class PaneConversation {
   }
 
   private refresh(): void {
+    if (this.driving) return;
     const screen = readConversation(this.host.term, this.host.agent, this.viewport);
     const { input } = screen;
     if (input !== "unavailable") this.live = screen.turns;
     if (!this.visible) return;
     const turns = withLiveTurns(this.saved.turns, this.live, this.host.agent === "claude");
     this.ready = input === "ready";
+    const working = this.agentWorking(screen);
+    const blocked = agentPhase(this.host.ptyId) === "blocked";
     this.permission.update(screen.permission);
     this.nativePreview.hidden = !screen.nativeScreen;
     if (this.nativePreview.textContent !== (screen.nativeScreen ?? ""))
@@ -272,45 +365,87 @@ export class PaneConversation {
     this.status.textContent = screen.permission
       ? ""
       : this.ready
-        ? screen.working
+        ? working
           ? "Working…"
           : ""
         : input === "terminal-draft"
           ? "Finish the draft in Terminal to send a new message here."
-          : "Open Terminal to continue when the agent needs input.";
+          : blocked
+            ? `${this.name} is asking for permission. Answer it in Terminal (${this.mac ? "⌘E" : "Ctrl+Shift+E"}).`
+            : "Open Terminal to continue when the agent needs input.";
     this.updateSend();
     const follow =
       this.history.scrollHeight - this.history.scrollTop - this.history.clientHeight < 64;
     if (!this.defaultsRequested) {
       this.defaultsRequested = true;
-      void invoke<ConversationSettings>(
+      void invoke<ConversationDefaults>(
         "agent_conversation_defaults",
         { ptyId: this.host.ptyId },
         { toastOnError: false },
       )
         .then((values) => {
-          this.defaults = values ?? {};
-          this.changed();
+          const { models = [], ...defaults } = values ?? {};
+          this.defaults = defaults;
+          this.models = models;
         })
         .catch(() => {
           /* Live session settings remain available. */
+        })
+        .finally(() => {
+          this.modelsLoaded = true;
+          this.changed();
         });
     }
     const native =
       this.host.agent === "codex"
         ? codexTitleSettings(this.host.codexTitle?.() ?? null).settings
         : {};
-    const active = { ...screen.banner, ...this.saved.settings, ...native, ...screen.footer };
+    for (const field of Object.keys(this.chosen) as (keyof ConversationSettings)[])
+      if (this.saved.settings[field] !== this.chosenAgainst[field]) delete this.chosen[field];
+    const active = {
+      ...screen.banner,
+      ...this.saved.settings,
+      ...this.chosen,
+      ...native,
+      ...screen.footer,
+    };
     if (
       active.effort === "default" &&
       this.defaults.model?.toLowerCase() === active.model?.toLowerCase() &&
       this.defaults.effort
     )
       delete active.effort;
-    this.settings.update(active, this.defaults);
-    const changed = this.timeline.update(turns, !!screen.working, this.saved.sessionKey);
+    this.controls.update({
+      active,
+      defaults: this.defaults,
+      models: this.models,
+      loaded: this.modelsLoaded,
+      unavailable:
+        this.ready && !working
+          ? undefined
+          : working
+            ? `Available when ${this.name} finishes the current task.`
+            : `Available when ${this.name} is waiting for your message.`,
+    });
+    const changed = this.timeline.update(turns, working, this.saved.sessionKey);
     this.greeting.hidden = !!turns.length;
     if (follow && changed) this.history.scrollTop = this.history.scrollHeight;
+  }
+
+  private agentWorking(screen: ConversationScreen): boolean {
+    const phase = agentPhase(this.host.ptyId);
+    if (!phase) return !!screen.working;
+    if (phase !== "working" || screen.working || screen.input !== "ready") {
+      this.quietSince = 0;
+      return phase === "working";
+    }
+    const now = Date.now();
+    this.quietSince ||= now;
+    const left = HOOK_QUIET_MS - (now - this.quietSince);
+    if (left <= 0) return false;
+    clearTimeout(this.quietTimer);
+    this.quietTimer = setTimeout(() => this.changed(), left + 20);
+    return true;
   }
 
   private renderTurn(
@@ -320,10 +455,10 @@ export class PaneConversation {
     message.className = "conversation-message conversation-" + turn.role;
     if (turn.role === "user" || turn.role === "assistant") {
       message.setAttribute("aria-label", turn.role === "user" ? "You" : this.host.agent);
-      updateConversationMessage(
-        message,
-        renderConversationText(turn.text, turn.role === "assistant", this.files),
-      );
+      const { text, paths } = splitImages(turn.text);
+      if (turn.role === "assistant") renderMarkdown(message, text, this.files);
+      else updateConversationMessage(message, renderConversationText(text, false, this.files));
+      appendMessageImages(message, text, paths, this.images, (path) => this.files.locate(path));
       if (turn.role === "user") {
         for (const image of this.images.values()) {
           if (turn.text.includes(image.path))
@@ -350,6 +485,36 @@ export class PaneConversation {
       (!this.input.value.trim() && !this.draftImages.length);
   }
 
+  private async applySetting(change: SettingChange): Promise<void> {
+    this.refresh();
+    if (!this.ready || this.driving) return;
+    this.driving = true;
+    try {
+      await applySetting(
+        { term: this.host.term, agent: this.host.agent, write: (data) => this.host.write(data) },
+        change,
+      );
+      const values: ConversationSettings =
+        change.kind === "access"
+          ? { access: change.access.id }
+          : change.kind === "effort"
+            ? { effort: change.effort }
+            : { model: change.model.id };
+      for (const field of Object.keys(values) as (keyof ConversationSettings)[]) {
+        this.chosen[field] = values[field];
+        this.chosenAgainst[field] = this.saved.settings[field];
+      }
+    } catch (error) {
+      showToast(
+        `${error instanceof Error ? error.message : "That change didn’t apply."} Try it in Terminal (${this.mac ? "⌘E" : "Ctrl+Shift+E"}).`,
+        "error",
+      );
+    } finally {
+      this.driving = false;
+      this.refresh();
+    }
+  }
+
   private async send(): Promise<void> {
     if (!this.visible || this.sending) return;
     this.refresh();
@@ -367,6 +532,7 @@ export class PaneConversation {
         .join("\n");
       await this.host.write(conversationInput(text));
       this.input.value = "";
+      this.slash.close();
       this.draftImages = this.draftImages.filter((image) => !images.includes(image));
       this.renderAttachments();
     } catch (error) {
@@ -384,16 +550,42 @@ export class PaneConversation {
     try {
       const path = await savePastedImage(file);
       if (this.disposed) return;
-      const image = { path, name: file.name || "Pasted image", url: URL.createObjectURL(file) };
-      this.images.set(path, image);
-      this.draftImages.push(image);
-      this.renderAttachments();
+      this.addImage({ path, name: file.name || "Pasted image", url: URL.createObjectURL(file) });
     } catch (error) {
       console.error("Could not attach conversation image", error);
     } finally {
       this.pendingImages--;
       this.updateSend();
     }
+  }
+
+  private async attachPath(path: string): Promise<void> {
+    if (this.draftImages.some((image) => image.path === path)) return;
+    this.pendingImages++;
+    this.updateSend();
+    try {
+      const bytes = await invoke<ArrayBuffer>(
+        "read_dropped_image",
+        { path },
+        { errorMessage: "Couldn’t attach that image" },
+      );
+      if (this.disposed) return;
+      const extension = IMAGE_PATH.exec(path)![1].toLowerCase();
+      const type = IMAGE_TYPES[extension] ?? "image/" + extension;
+      const name = path.split(/[\\/]/).pop() || "Image";
+      this.addImage({ path, name, url: URL.createObjectURL(new Blob([bytes], { type })) });
+    } catch (error) {
+      console.error("Could not attach dropped image", error);
+    } finally {
+      this.pendingImages--;
+      this.updateSend();
+    }
+  }
+
+  private addImage(image: ConversationImage): void {
+    this.images.set(image.path, image);
+    this.draftImages.push(image);
+    this.renderAttachments();
   }
 
   private renderAttachments(): void {
@@ -434,6 +626,9 @@ export class PaneConversation {
     clearTimeout(this.timer);
     this.saved.setActive(false);
     this.host.pane.removeEventListener("keydown", this.handleShortcut, true);
+    registerPaneDraft(this.host.pane, null);
+    this.unwatchPhase();
+    clearTimeout(this.quietTimer);
     for (const image of this.images.values()) URL.revokeObjectURL(image.url);
     this.toggle.remove();
     this.view.remove();

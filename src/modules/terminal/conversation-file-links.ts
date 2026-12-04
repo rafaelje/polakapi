@@ -24,14 +24,25 @@ function looksLikeFile(path: string): boolean {
   );
 }
 
+const MISS_TTL_MS = 5000;
+
+function asNode(label: Node | string): Node {
+  return typeof label === "string" ? document.createTextNode(label) : label;
+}
+
 export class ConversationFileLinks {
   private pending = new Map<string, ((file?: FileLink) => void)[]>();
+  private readonly found = new Map<string, FileLink>();
+  private readonly missed = new Map<string, number>();
 
   constructor(private readonly ptyId: string) {}
 
   reference(target: string, label: Node | string, fallback?: () => Node): Node {
     const path = relativePath(target);
-    if (!path) return typeof label === "string" ? document.createTextNode(label) : label;
+    if (!path) return asNode(label);
+    const known = this.found.get(path);
+    if (known) return fileLink(known, asNode(label));
+    if ((this.missed.get(path) ?? 0) > Date.now()) return fallback ? fallback() : asNode(label);
     const holder = document.createElement("span");
     holder.append(label);
     if (!this.pending.size) queueMicrotask(() => void this.resolve());
@@ -42,18 +53,26 @@ export class ConversationFileLinks {
         else holder.replaceWith(...holder.childNodes);
         return;
       }
-      const link = document.createElement("a");
-      link.href = file.href;
-      link.title = file.path;
-      link.onclick = (event) => {
-        event.preventDefault();
-        void openLinkTarget({ kind: "path", path: file.path }).catch(console.error);
-      };
+      const link = fileLink(file, document.createDocumentFragment());
       link.append(...holder.childNodes);
       holder.replaceWith(link);
     });
     this.pending.set(path, listeners);
     return holder;
+  }
+
+  locate(target: string): Promise<string | null> {
+    const path = relativePath(target);
+    if (!path) return Promise.resolve(null);
+    const known = this.found.get(path);
+    if (known) return Promise.resolve(known.path);
+    if ((this.missed.get(path) ?? 0) > Date.now()) return Promise.resolve(null);
+    if (!this.pending.size) queueMicrotask(() => void this.resolve());
+    return new Promise((done) => {
+      const listeners = this.pending.get(path) ?? [];
+      listeners.push((file) => done(file?.path ?? null));
+      this.pending.set(path, listeners);
+    });
   }
 
   text(text: string, inlineCode = false): Node {
@@ -91,10 +110,23 @@ export class ConversationFileLinks {
         { toastOnError: false },
       ).catch(() => null);
       for (const name of paths) {
-        const file = files?.[name];
-        for (const notify of pending.get(name)!)
-          notify(typeof file?.path === "string" ? file : undefined);
+        const file = typeof files?.[name]?.path === "string" ? files[name] : undefined;
+        if (file) this.found.set(name, file);
+        else if (files) this.missed.set(name, Date.now() + MISS_TTL_MS);
+        for (const notify of pending.get(name)!) notify(file);
       }
     }
   }
+}
+
+function fileLink(file: FileLink, content: Node): HTMLAnchorElement {
+  const link = document.createElement("a");
+  link.href = file.href;
+  link.title = file.path;
+  link.onclick = (event) => {
+    event.preventDefault();
+    void openLinkTarget({ kind: "path", path: file.path }).catch(console.error);
+  };
+  link.append(content);
+  return link;
 }

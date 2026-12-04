@@ -11,6 +11,7 @@ use crate::platform_command;
 use crate::pty_activity::{ai_cli_basename, AgentPane};
 use crate::shell_integration;
 
+mod codex_tui;
 mod environment;
 mod output;
 mod owners;
@@ -189,7 +190,10 @@ pub fn spawn_session(
 
     let shell = resolve_command(command)?;
     let program = platform_command::resolve_program(&shell)?;
-    let validated_args = validate_args(args)?;
+    let mut validated_args = validate_args(args)?;
+    if ai_cli_basename(&shell).as_deref() == Some("codex") {
+        validated_args = codex_tui::launch_args(validated_args);
+    }
     let validated_cwd = validate_cwd(cwd)?;
 
     let id = uuid::Uuid::new_v4().to_string();

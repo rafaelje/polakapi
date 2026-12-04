@@ -1,6 +1,6 @@
 import { activityElement } from "./conversation-activity";
 import { expect, it, vi } from "vitest";
-import { codexPermission, ConversationPermission } from "./conversation-permission";
+import { claudePrompt, codexPermission, ConversationPermission } from "./conversation-permission";
 import { renderConversationText } from "./conversation-content";
 import { withLiveTurns } from "./conversation-history";
 import { codexTitleSettings, footerSettings } from "./conversation-settings";
@@ -33,6 +33,119 @@ it("mirrors a live trust prompt and confirms only the clicked option after the n
   expect(write).not.toHaveBeenCalled();
   panel.el.querySelectorAll("button")[1].click();
   await vi.waitFor(() => expect(write.mock.calls.map((c) => c[0])).toEqual(["\x1b[B", "\r"]));
+});
+
+const question = [
+  "    example-kanban.html",
+  "  ⎿  Shell cwd was reset to /Users/me/app",
+  "─".repeat(80),
+  "←  ☐ Tema  ☐ Estilo  ✔ Submit  →",
+  "",
+  "¿Qué quieres que muestre el diagrama sencillo?",
+  "",
+  "❯ 1. Tráfico app local (Recomendado)",
+  "     Arquitectura: MobileApp → mitmproxy :9080 → nginx api-proxy",
+  "  2. Flujo de promos de packs",
+  "     Flujo: lobby carga promos de service-packs",
+  "  3. Ejemplo genérico",
+  "     Un diagrama demo cualquiera solo para ver el estilo del skill.",
+  "  4. Type something.",
+  "─".repeat(80),
+  "  5. Chat about this",
+  "",
+  "Enter to select · Tab/Arrow keys to navigate · Esc to cancel",
+];
+
+it("reads Claude's multiple-choice questions with their tabs, descriptions and free answer", () => {
+  expect(claudePrompt(question)).toEqual({
+    title: "¿Qué quieres que muestre el diagrama sencillo?",
+    body: "",
+    options: [
+      "Tráfico app local (Recomendado)",
+      "Flujo de promos de packs",
+      "Ejemplo genérico",
+      "Type something.",
+      "Chat about this",
+    ],
+    details: [
+      "Arquitectura: MobileApp → mitmproxy :9080 → nginx api-proxy",
+      "Flujo: lobby carga promos de service-packs",
+      "Un diagrama demo cualquiera solo para ver el estilo del skill.",
+      "",
+      "",
+    ],
+    selected: 0,
+    input: 3,
+    tabs: [
+      { label: "Tema", done: false },
+      { label: "Estilo", done: false },
+      { label: "Submit", done: true },
+    ],
+    cancel: true,
+  });
+  expect(claudePrompt([...question.slice(0, -1), "esc to interrupt"])).toBeUndefined();
+  expect(
+    claudePrompt(["❯ 1. a list in a reply", "  2. second", "", "? for shortcuts"]),
+  ).toBeUndefined();
+});
+
+it("reads Claude's tool permission with the command it would run", () => {
+  const prompt = claudePrompt([
+    "─".repeat(60),
+    " Bash command",
+    "",
+    "   npm test -- --watch=false",
+    "   Run the unit tests",
+    "",
+    " Do you want to proceed?",
+    " ❯ 1. Yes",
+    "   2. Yes, and don't ask again for npm test commands in /Users/me/app",
+    "   3. No, and tell Claude what to do differently (esc)",
+    "",
+    " Esc to cancel · Tab to amend · ctrl+e to explain",
+  ])!;
+  expect(prompt.title).toBe("Do you want to proceed?");
+  expect(prompt.body).toBe("Bash command\n\n  npm test -- --watch=false\n  Run the unit tests");
+  expect(prompt.options).toHaveLength(3);
+});
+
+it("types a free answer into Claude's own option and can cancel the question", async () => {
+  let current = claudePrompt(question);
+  const write = vi.fn((s: string) => {
+    if (s === "\x1b[B") current = { ...current!, selected: current!.selected + 1 };
+    if (s === "\r" || s === "\x1b") current = undefined;
+    return Promise.resolve();
+  });
+  const panel = new ConversationPermission(
+    () => current,
+    write,
+    () => {},
+    "Claude",
+  );
+  panel.update(current);
+  expect(panel.el.getAttribute("aria-label")).toBe("Claude needs your answer");
+  expect(
+    [...panel.el.querySelectorAll(".conversation-prompt-tabs li")].map((li) => li.className),
+  ).toEqual(["", "", "is-done"]);
+  const field = panel.el.querySelector<HTMLInputElement>(".conversation-choice-input input")!;
+  field.value = "Solo el login";
+  field.form!.requestSubmit();
+  await vi.waitFor(() =>
+    expect(write.mock.calls.map((c) => c[0])).toEqual([
+      "\x1b[B",
+      "\x1b[B",
+      "\x1b[B",
+      "Solo el login",
+      "\r",
+    ]),
+  );
+
+  current = claudePrompt(question);
+  write.mockClear();
+  panel.update(undefined);
+  panel.update(current);
+  panel.el.querySelector<HTMLButtonElement>(".conversation-prompt-cancel")!.click();
+  expect(write).toHaveBeenCalledWith("\x1b");
 });
 
 it("never answers a replacement prompt with a different command or folder", async () => {
@@ -107,12 +220,14 @@ it("gives Claude, structured Codex, and native Codex commands the same collapsed
   const boxes = tools.map((turn) => activityElement(turn));
   for (const box of boxes) {
     expect(box.className).toBe("conversation-activity activity-command");
-    expect(box.querySelector("summary strong")?.textContent).toBe("Ran " + command);
+    expect(box.querySelector("summary strong")?.textContent).toBe("Run");
     expect(box.querySelector("summary code")).toBeNull();
     expect(box.hasAttribute("open")).toBe(false);
   }
+  expect(
+    boxes.map((box) => box.querySelector(".conversation-activity-target")?.textContent),
+  ).toEqual(["Inspect changes", command, command]);
   expect(boxes[0].querySelector("pre")?.textContent).toBe(command);
-  expect(boxes[0].textContent).toContain("Inspect changes");
 });
 
 it("preserves the command, reason, and scope of the three native Codex approval choices", () => {

@@ -86,6 +86,7 @@ p {
 button,
 select,
 .notification-command,
+.font-custom,
 .telegram-token,
 .telegram-users,
 .telegram-address,
@@ -380,4 +381,30 @@ select {
 .cli-logo {
   flex: none;
   display: block;
+}
+.font-custom {
+  width: 150px;
+}
+.font-custom[hidden] {
+  display: none;
+}
+.settings-controls .settings-number:has(+ .font-size-unit) {
+  width: 64px;
+}
+.font-size-unit {
+  margin-inline-start: -3px;
+  color: #acb0b3;
+  font-size: 11px;
+}
+.font-preview {
+  width: 100%;
+  margin: 4px 0 0;
+  padding: 9px 12px;
+  border: 1px solid #45494b;
+  border-radius: 8px;
+  background: #0d0d10;
+  color: #d8d8d8;
+  line-height: 1.55;
+  text-align: start;
+  overflow-wrap: anywhere;
 }
