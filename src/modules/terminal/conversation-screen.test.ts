@@ -140,6 +140,46 @@ describe("agent conversation projection", () => {
     ).toEqual([pasted, answer]);
   });
 
+  it("matches several pasted blocks in order without slowing down on a mismatch", () => {
+    const answer = { role: "assistant" as const, text: "Merged" };
+    const saved = { role: "user" as const, text: "compare\na1\na2\nwith\nb1\nb2\nplease" };
+    const shown = {
+      role: "user" as const,
+      text: "compare [Pasted text #1 +2 lines] with [Pasted text #2 +2 lines] please",
+    };
+    expect(withLiveTurns([saved, answer], [shown, answer])).toEqual([saved, answer]);
+    const many = Array.from({ length: 40 }, (_, i) => `[Pasted text #${i} +1 lines] x`).join(" ");
+    const long = { role: "user" as const, text: "x ".repeat(4000) + "\n".repeat(40) + "y" };
+    const started = performance.now();
+    withLiveTurns([long, answer], [{ role: "user", text: many }, answer]);
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
+  it("does not let a reply made only of markup stand in for another reply", () => {
+    const turn = (role: "user" | "assistant", text: string) => ({ role, text });
+    const saved = [
+      turn("user", "Q"),
+      turn("assistant", "X"),
+      turn("user", "B"),
+      turn("assistant", "Blue"),
+      turn("user", "A"),
+      turn("assistant", "***"),
+      turn("user", "B"),
+      turn("assistant", "Green"),
+    ];
+    const live = [
+      ...saved.slice(0, 6),
+      { role: "activity" as const, text: "Read 1 file" },
+      ...saved.slice(6),
+    ];
+    for (const structured of [false, true]) {
+      const prompts = withLiveTurns(saved, live, structured)
+        .filter((t) => t.role === "user")
+        .map((t) => t.text);
+      expect(prompts).toEqual(["Q", "B", "A", "B"]);
+    }
+  });
+
   it("needs more than a placeholder to match a prompt that is only pasted text", () => {
     const check = { role: "user" as const, text: "Check" };
     const green = { role: "assistant" as const, text: "Green" };

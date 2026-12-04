@@ -144,6 +144,21 @@ const SHOWN_AS = /\[(?:Pasted text #\d+[^\]\n]*|Image #\d+)\]/;
 
 type PromptMatch = "exact" | "placeholder" | false;
 
+function inOrder(parts: string[], target: string): boolean {
+  const head = parts[0] ?? "";
+  const tail = parts.length > 1 ? (parts[parts.length - 1] ?? "") : "";
+  if (!target.startsWith(head) || !target.endsWith(tail)) return false;
+  const stop = target.length - tail.length;
+  if (stop < head.length) return false;
+  let from = head.length;
+  for (const part of parts.slice(1, -1)) {
+    const at = target.indexOf(part, from);
+    if (at < 0 || at + part.length > stop) return false;
+    from = at + part.length;
+  }
+  return true;
+}
+
 function samePrompt(saved: string): (live: string) => PromptMatch {
   const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
   const target = normalize(saved.replace(IMAGE_SOURCE, ""));
@@ -158,8 +173,7 @@ function samePrompt(saved: string): (live: string) => PromptMatch {
       if (pasted ? lines < Number(pasted[1]) : !target.includes(token)) return false;
     }
     const parts = shown.split(new RegExp(SHOWN_AS.source, "g"));
-    const escaped = parts.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-    if (!new RegExp("^" + escaped.join("[\\s\\S]*") + "$").test(target)) return false;
+    if (!inOrder(parts, target)) return false;
     return "placeholder";
   };
 }
@@ -269,6 +283,7 @@ function sameEvent(saved: ConversationTurn, live: ConversationTurn): boolean {
   if (saved.role === "assistant" || saved.role === "reasoning") {
     const a = plainReply(live.text),
       b = plainReply(saved.text);
+    if (!a || !b) return live.text.trim() === saved.text.trim();
     return a.startsWith(b) || b.startsWith(a);
   }
   if (saved.role === "tool") {

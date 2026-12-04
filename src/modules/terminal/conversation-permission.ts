@@ -116,8 +116,10 @@ export function codexPermission(lines: string[]): PermissionPrompt | undefined {
   return { title, body: body.join("\n").trim(), options, selected };
 }
 
-function identity(prompt: PermissionPrompt): string {
-  const options = prompt.options.map((label, index) => (index === prompt.input ? "" : label));
+function identity(prompt: PermissionPrompt, answering?: number): string {
+  const options = prompt.options.map((label, index) =>
+    index === prompt.input || index === answering ? "" : label,
+  );
   return JSON.stringify([prompt.title, prompt.body, options]);
 }
 
@@ -240,13 +242,16 @@ export class ConversationPermission {
   }
 
   private async choose(key: string, index: number, answer?: string): Promise<void> {
-    if (this.busy) return;
+    if (this.busy || this.key !== key) return;
+    const first = this.read();
+    if (!first || identity(first) !== key) return;
+    const answering = answer === undefined ? undefined : index;
+    const expected = identity(first, answering);
     const current = () => {
       const p = this.read();
-      return p && this.key === key && identity(p) === key ? p : undefined;
+      return p && identity(p, answering) === expected ? p : undefined;
     };
-    let p = current();
-    if (!p) return;
+    let p: PermissionPrompt | undefined = first;
     this.busy = true;
     const controls = this.el.querySelectorAll<HTMLButtonElement | HTMLInputElement>(
       ".conversation-permission-actions :is(button, input)",

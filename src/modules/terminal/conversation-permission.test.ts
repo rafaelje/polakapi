@@ -198,6 +198,31 @@ it("does not press Enter when the prompt changes while a free answer is typed", 
   ]);
 });
 
+it("still confirms a free answer after Claude shows it in place of Type something", async () => {
+  const original = claudePrompt(question)!;
+  let current: typeof original | undefined = original;
+  const write = vi.fn((data: string) => {
+    if (data === "\x1b[B") current = { ...current!, selected: current!.selected + 1 };
+    else if (data === "\r") current = undefined;
+    else {
+      const options = original.options.map((label, i) => (i === 3 ? data : label));
+      current = { ...original, options, selected: 3, input: undefined };
+    }
+    return Promise.resolve();
+  });
+  const panel = new ConversationPermission(
+    () => current,
+    write,
+    () => {},
+    "Claude",
+  );
+  panel.update(original);
+  const field = panel.el.querySelector<HTMLInputElement>(".conversation-choice-input input")!;
+  field.value = "Only the login";
+  field.form!.requestSubmit();
+  await vi.waitFor(() => expect(write).toHaveBeenLastCalledWith("\r"));
+});
+
 it("never answers a replacement prompt with a different command or folder", async () => {
   const original = codexPermission(screen)!;
   let current = original;
