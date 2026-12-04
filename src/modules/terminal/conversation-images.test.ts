@@ -120,7 +120,11 @@ describe("conversation images", () => {
     const preview = row.querySelector<HTMLButtonElement>(
       ":scope > .conversation-shots .is-diagram",
     )!;
-    await vi.waitFor(() => expect(preview.querySelector("img")?.src).toBe("blob:shot"));
+    await vi.waitFor(() =>
+      expect(preview.querySelector("img")?.src).toMatch(
+        /^data:image\/svg\+xml;charset=utf-8,%3Csvg/,
+      ),
+    );
     expect(invoke).toHaveBeenCalledWith(
       "read_preview_html",
       { path: "/repo/docs/architecture.html" },

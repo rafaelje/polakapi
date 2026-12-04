@@ -533,7 +533,8 @@ export class PaneConversation {
       await this.host.write(conversationInput(text));
       this.input.value = "";
       this.slash.close();
-      this.draftImages = this.draftImages.filter((image) => !images.includes(image));
+      const sent = new Set(images);
+      this.draftImages = this.draftImages.filter((image) => !sent.has(image));
       this.renderAttachments();
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Could not send message", "error");

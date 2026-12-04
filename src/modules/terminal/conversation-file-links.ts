@@ -102,20 +102,23 @@ export class ConversationFileLinks {
     const pending = this.pending;
     this.pending = new Map();
     const names = [...pending.keys()];
-    for (let i = 0; i < names.length; i += 128) {
-      const paths = names.slice(i, i + 128);
-      const files = await invoke<Record<string, FileLink>>(
-        "conversation_file_links",
-        { ptyId: this.ptyId, paths },
-        { toastOnError: false },
-      ).catch(() => null);
-      for (const name of paths) {
-        const file = typeof files?.[name]?.path === "string" ? files[name] : undefined;
-        if (file) this.found.set(name, file);
-        else if (files) this.missed.set(name, Date.now() + MISS_TTL_MS);
-        for (const notify of pending.get(name)!) notify(file);
-      }
-    }
+    const batches: string[][] = [];
+    for (let i = 0; i < names.length; i += 128) batches.push(names.slice(i, i + 128));
+    await Promise.all(
+      batches.map(async (paths) => {
+        const files = await invoke<Record<string, FileLink>>(
+          "conversation_file_links",
+          { ptyId: this.ptyId, paths },
+          { toastOnError: false },
+        ).catch(() => null);
+        for (const name of paths) {
+          const file = typeof files?.[name]?.path === "string" ? files[name] : undefined;
+          if (file) this.found.set(name, file);
+          else if (files) this.missed.set(name, Date.now() + MISS_TTL_MS);
+          for (const notify of pending.get(name) ?? []) notify(file);
+        }
+      }),
+    );
   }
 }
 

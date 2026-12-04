@@ -143,6 +143,7 @@ export function findModel(
 }
 
 const effortLevels = "none|minimal|low|medium|high|xhigh|max|ultra|default|auto";
+const efforts = new Set(effortLevels.split("|"));
 const codexModel = new RegExp(
   "^\\s*((?:gpt-|[oO]\\d(?:-|\\b))[a-zA-Z0-9._-]*)(?:\\s+(" + effortLevels + "))?\\s*(?:[·│]|$)",
   "i",
@@ -157,10 +158,7 @@ export function codexTitleSettings(title: string | null): {
   const parts = (title ?? "").split(" | ");
   const id = /^[0-9a-f]{8}-[0-9a-f-]{15,28}(?:\.\.\.|…)?$/i.test(parts[0]) ? parts.shift()! : null;
   const [model, effort] = parts;
-  const settings =
-    model && /^[\w.-]+$/.test(model) && effortLevels.split("|").includes(effort)
-      ? { model, effort }
-      : {};
+  const settings = model && /^[\w.-]+$/.test(model) && efforts.has(effort) ? { model, effort } : {};
   return { id, settings };
 }
 
@@ -184,7 +182,7 @@ export function bannerSettings(agent: ConversationAgent, lines: string[]): Conve
           const effort = match[2]?.toLowerCase();
           return {
             model: match[1],
-            ...(effort && effortLevels.split("|").includes(effort) && { effort }),
+            ...(effort && efforts.has(effort) && { effort }),
           };
         }
       }

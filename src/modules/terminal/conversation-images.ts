@@ -55,7 +55,7 @@ function loadDiagram(path: string): Promise<string | null> {
   return invoke<string>("read_preview_html", { path }, { toastOnError: false }).then(
     (html) => {
       const svg = diagramSvg(html);
-      return svg ? URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" })) : null;
+      return svg ? "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg) : null;
     },
     () => null,
   );
@@ -68,7 +68,7 @@ function load(path: string): Entry {
     loaded.set(path, known);
     return known;
   }
-  const extension = /\.(\w+)$/.exec(path)![1].toLowerCase();
+  const extension = /\.(\w+)$/.exec(path)?.[1]?.toLowerCase() ?? "png";
   const entry: Entry = {
     ready: invoke<ArrayBuffer>("read_dropped_image", { path }, { toastOnError: false }).then(
       (bytes) => {
@@ -182,8 +182,9 @@ export function appendMessageImages(
   locate: Locate,
 ): void {
   const sources: ImageSource[] = markers.map((path) => ({ path }));
+  const marked = new Set(markers);
   for (const path of mentionedImages(text))
-    if (!markers.includes(path) && !attached.has(path)) sources.push({ path, mentioned: true });
+    if (!marked.has(path) && !attached.has(path)) sources.push({ path, mentioned: true });
   if (!sources.length) return;
   const key = sources.map((source) => source.path).join("\n");
   const known = messageStrips.get(message);
