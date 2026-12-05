@@ -54,7 +54,9 @@ async function fixture(
   const screen =
     agent === "codex"
       ? "› First?\r\n• Yes.\r\n› \r\n? for shortcuts\x1b[3;3H"
-      : "❯ First?\r\n⏺ Yes.\r\n────────────\r\n❯  \r\n────────────\x1b[4;3H";
+      : agent === "agy"
+        ? "> First?\r\n\r\n  Yes.\r\n────────────\r\n> \r\n────────────\x1b[5;3H"
+        : "❯ First?\r\n⏺ Yes.\r\n────────────\r\n❯  \r\n────────────\x1b[4;3H";
   await new Promise<void>((resolve) => term.write("\x1b[?2004h" + screen, resolve));
   chat.setAvailable(true);
   const input = pane.querySelector<HTMLTextAreaElement>(".pane-conversation textarea")!;
@@ -71,6 +73,17 @@ async function fixture(
 }
 
 describe("tab conversations", () => {
+  it("sends agy messages through the existing terminal and hides unsupported settings", async () => {
+    const f = await fixture("agy");
+    expect(f.pane.querySelector('[aria-label="Antigravity conversation"]')).not.toBeNull();
+    expect(f.pane.querySelectorAll(".conversation-message")).toHaveLength(2);
+    for (const button of f.pane.querySelectorAll<HTMLButtonElement>(".conversation-pick"))
+      expect(button.hidden).toBe(true);
+    f.type("hello agy");
+    f.key(f.input, "Enter", {});
+    await vi.waitFor(() => expect(f.input.value).toBe(""));
+    expect(f.write).toHaveBeenCalledWith("\x1b[200~hello agy\x1b[201~\r");
+  });
   it.each(["claude", "codex"] as const)(
     "streams %s text after a recorded tool and replaces it with the formatted reply",
     async (agent) => {
@@ -350,7 +363,7 @@ describe("tab conversations", () => {
     expect(f.chat.insertDraft("more")).toBe("hidden");
   });
 
-  it.each(["claude", "codex"] as const)(
+  it.each(["claude", "codex", "agy"] as const)(
     "toggles %s in both directions with focus and draft intact",
     async (agent) => {
       vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");

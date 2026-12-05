@@ -296,3 +296,32 @@ fn date_from_iso_rejects_malformed_input() {
     assert_eq!(date_from_iso("not-a-date"), None);
     assert_eq!(date_from_iso("abcd-ef-ghTxx:yy:zz"), None);
 }
+
+#[test]
+fn resolve_antigravity_quota_keeps_lookup_errors_distinct_from_missing_cli() {
+    let mut warnings = Vec::new();
+    assert_eq!(resolve_antigravity_quota(Ok(None), &mut warnings), None);
+    assert!(warnings.is_empty());
+
+    let ok_summary = antigravity::AntigravitySummary {
+        available: true,
+        message: None,
+        tier: Some("Pro".to_string()),
+        windows: Vec::new(),
+    };
+    assert_eq!(
+        resolve_antigravity_quota(Ok(Some(ok_summary.clone())), &mut warnings),
+        Some(ok_summary)
+    );
+    assert!(warnings.is_empty());
+
+    let err_msg = "Antigravity quota lookup timed out. Try refreshing usage.".to_string();
+    let unavailable = resolve_antigravity_quota(Err(err_msg.clone()), &mut warnings)
+        .expect("unavailable summary");
+    assert!(!unavailable.available);
+    assert_eq!(unavailable.message.as_deref(), Some(err_msg.as_str()));
+    assert!(unavailable.windows.is_empty());
+    assert_eq!(warnings.len(), 1);
+    assert_eq!(warnings[0].provider, "agy");
+    assert_eq!(warnings[0].message, err_msg);
+}

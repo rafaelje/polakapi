@@ -2,8 +2,9 @@ import { claudePrompt, codexPermission, type PermissionPrompt } from "./conversa
 import type { IBuffer, IBufferLine, IMarker, Terminal } from "@xterm/xterm";
 
 import { bannerSettings, footerSettings, type ConversationSettings } from "./conversation-settings";
+import { projectAntigravity } from "./conversation-antigravity";
 
-export type ConversationAgent = "codex" | "claude";
+export type ConversationAgent = "codex" | "claude" | "agy";
 export interface ConversationTurn {
   role: "user" | "assistant" | "tool" | "reasoning" | "activity" | "tool-result";
   text: string;
@@ -175,6 +176,7 @@ export function projectConversation(
   viewport?: ConversationViewport,
   alternate = true,
 ): ConversationScreen {
+  if (agent === "agy") return projectAntigravity(rows, cursorRow, cursorX);
   const box = composer(agent, rows, cursorRow);
   if (!box) return { turns: [], input: "unavailable" };
   const turns: ConversationTurn[] = [];
@@ -350,7 +352,12 @@ export function readConversation(
   const visible: string[] = [];
   for (let i = buffer.baseY; i < buffer.length; i++)
     visible.push(buffer.getLine(i)?.translateToString(true) ?? "");
-  const permission = agent === "codex" ? codexPermission(visible) : claudePrompt(visible);
+  const permission =
+    agent === "codex"
+      ? codexPermission(visible)
+      : agent === "claude"
+        ? claudePrompt(visible)
+        : undefined;
   if (permission) return { turns: [], input: "unavailable", permission };
   const nativeScreen = visible.join("\n").trimEnd();
   if (!term.modes.bracketedPasteMode) return { turns: [], input: "unavailable", nativeScreen };

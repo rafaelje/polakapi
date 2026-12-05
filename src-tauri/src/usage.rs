@@ -302,16 +302,7 @@ pub async fn usage_summary() -> Result<UsageReport, String> {
         }
     };
 
-    let antigravity_summary = match antigravity_quota {
-        Ok(value) => value,
-        Err(message) => {
-            warnings.push(UsageWarning {
-                provider: "agy".to_string(),
-                message,
-            });
-            None
-        }
-    };
+    let antigravity_summary = resolve_antigravity_quota(antigravity_quota, &mut warnings);
 
     Ok(UsageReport {
         daily,
@@ -324,6 +315,22 @@ pub async fn usage_summary() -> Result<UsageReport, String> {
         antigravity_summary,
         now_seconds: now_seconds(),
     })
+}
+
+fn resolve_antigravity_quota(
+    antigravity_quota: Result<Option<antigravity::AntigravitySummary>, String>,
+    warnings: &mut Vec<UsageWarning>,
+) -> Option<antigravity::AntigravitySummary> {
+    match antigravity_quota {
+        Ok(value) => value,
+        Err(message) => {
+            warnings.push(UsageWarning {
+                provider: "agy".to_string(),
+                message: message.clone(),
+            });
+            Some(antigravity::AntigravitySummary::unavailable(message))
+        }
+    }
 }
 
 fn now_seconds() -> i64 {

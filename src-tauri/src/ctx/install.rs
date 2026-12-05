@@ -73,15 +73,31 @@ pub fn sync_home(home: &Path, bin: &str, config: &CtxConfig) -> Result<SyncResul
     let cursor = config.enabled_for("cursor");
     let codex = config.enabled_for("codex");
     let agy = config.enabled_for("agy");
-    let agy_changed = sync_file(
+    let mut errors = Vec::new();
+    let mut record = |result: Result<bool, String>| match result {
+        Ok(changed) => changed,
+        Err(error) => {
+            errors.push(error);
+            false
+        }
+    };
+    let agy_changed = record(sync_file(
         &home.join(".gemini/config/hooks.json"),
         bin,
         agy,
         Format::Antigravity,
-    )?;
-    let codex_changed = sync_file(&home.join(".codex/hooks.json"), bin, codex, Format::Codex)?;
-    let claude_changed = sync(&claude_settings_path(home), bin, claude)?;
-    let cursor_changed = sync_cursor(&cursor_hooks_path(home), bin, cursor)?;
+    ));
+    let codex_changed = record(sync_file(
+        &home.join(".codex/hooks.json"),
+        bin,
+        codex,
+        Format::Codex,
+    ));
+    let claude_changed = record(sync(&claude_settings_path(home), bin, claude));
+    let cursor_changed = record(sync_cursor(&cursor_hooks_path(home), bin, cursor));
+    if !errors.is_empty() {
+        return Err(errors.join("; "));
+    }
     Ok(SyncResult {
         claude_hooks: claude,
         cursor_hooks: cursor,

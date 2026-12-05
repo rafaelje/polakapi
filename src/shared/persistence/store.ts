@@ -41,7 +41,8 @@ function getStore(): Promise<Store> {
 export async function loadLayout(): Promise<PersistedLayout> {
   const store = await getStore();
   const value = await store.get<PersistedLayout>("layout");
-  return value ?? {};
+  if (!value) return {};
+  return value.agentCli === "gemini" ? { ...value, agentCli: "agy" } : value;
 }
 
 let pending: PersistedLayout = {};

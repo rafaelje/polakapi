@@ -23,6 +23,17 @@ pub struct AntigravitySummary {
     pub windows: Vec<AntigravityQuotaWindow>,
 }
 
+impl AntigravitySummary {
+    pub fn unavailable(message: impl Into<String>) -> Self {
+        Self {
+            available: false,
+            message: Some(message.into()),
+            tier: None,
+            windows: Vec::new(),
+        }
+    }
+}
+
 pub async fn fetch() -> Result<Option<AntigravitySummary>, String> {
     let Some(path) = locate_agy() else {
         return Ok(None);
@@ -37,12 +48,9 @@ pub async fn fetch() -> Result<Option<AntigravitySummary>, String> {
         .map_err(|_| "Antigravity quota lookup timed out. Try refreshing usage.".to_string())?
         .map_err(|error| format!("Could not run agy usage: {error}"))?;
     if !output.status.success() {
-        return Ok(Some(AntigravitySummary {
-            available: false,
-            message: Some("Could not read Antigravity quota. Run `agy usage --json` in a terminal to check your login and connection.".to_string()),
-            tier: None,
-            windows: Vec::new(),
-        }));
+        return Ok(Some(AntigravitySummary::unavailable(
+            "Could not read Antigravity quota. Run `agy usage --json` in a terminal to check your login and connection.",
+        )));
     }
     let raw = parse_json_stdout(&output.stdout).ok_or_else(|| {
         "Antigravity returned invalid quota JSON. Update agy and retry.".to_string()

@@ -27,9 +27,21 @@ export async function loadUsageVisibility(): Promise<UsageVisibility> {
 
 export async function saveUsageVisibility(value: UsageVisibility): Promise<void> {
   const db = await store();
+  const previous = await db.get("visibility");
   await db.set("visibility", value);
-  await db.save();
-  await emit(EVENT, value);
+  try {
+    await db.save();
+  } catch (error) {
+    try {
+      await db.reload({ ignoreDefaults: true });
+    } catch {
+      await (
+        previous === undefined ? db.delete("visibility") : db.set("visibility", previous)
+      ).catch(() => undefined);
+    }
+    throw error;
+  }
+  await emit(EVENT, value).catch(() => undefined);
 }
 
 export function watchUsageVisibility(
