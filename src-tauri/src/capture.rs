@@ -53,9 +53,22 @@ pub fn run() -> i32 {
     }
 }
 
+fn hook_event_name(v: &serde_json::Value) -> Option<&str> {
+    v.get("hook_event_name")
+        .or_else(|| v.get("hookEventName"))
+        .and_then(serde_json::Value::as_str)
+}
+
+fn antigravity_response(v: &serde_json::Value) -> Option<&'static str> {
+    let event = v.get("hookEventName")?.as_str()?;
+    Some(if event == "Stop" {
+        r#"{"decision":"allow"}"#
+    } else {
+        "{}"
+    })
+}
+
 fn try_run() -> Result<Option<CaptureEvent>, String> {
-    let db_path =
-        std::env::var("POLAKAPI_DB_PATH").map_err(|_| "POLAKAPI_DB_PATH not set".to_string())?;
     let mut buf = String::new();
     std::io::stdin()
         .read_to_string(&mut buf)
@@ -65,12 +78,40 @@ fn try_run() -> Result<Option<CaptureEvent>, String> {
     }
     let v: serde_json::Value =
         serde_json::from_str(&buf).map_err(|e| format!("parse json: {e}"))?;
+    let is_antigravity = if let Some(reply) = antigravity_response(&v) {
+        println!("{reply}");
+        true
+    } else {
+        false
+    };
+    if is_antigravity && !crate::ctx::hook::is_antigravity_cli_surface(&v) {
+        return Ok(None);
+    }
+    let db_path = match std::env::var("POLAKAPI_DB_PATH") {
+        Ok(path) if !path.is_empty() => path,
+        _ if is_antigravity => return Ok(None),
+        _ => return Err("POLAKAPI_DB_PATH not set".to_string()),
+    };
+    if is_antigravity
+        && std::env::var("POLAKAPI_PTY_ID")
+            .map(|id| id.is_empty())
+            .unwrap_or(true)
+    {
+        return Ok(None);
+    }
     if let Err(error) = crate::notifications::capture_hook(std::path::Path::new(&db_path), &v) {
         eprintln!("polakapi notification capture: {error}");
     }
     if matches!(
-        v.get("hook_event_name").and_then(serde_json::Value::as_str),
-        Some("Notification" | "SubagentStart" | "SubagentStop" | "PostToolUse")
+        hook_event_name(&v),
+        Some(
+            "Notification"
+                | "SubagentStart"
+                | "SubagentStop"
+                | "PostToolUse"
+                | "PreInvocation"
+                | "PostInvocation"
+        )
     ) {
         return Ok(None);
     }
@@ -309,12 +350,10 @@ fn translate_cli_hook(v: &serde_json::Value) -> Result<CaptureEvent, String> {
         Ok(cli) if !cli.is_empty() => cli,
         _ => crate::ctx::hook::infer_cli(v).to_string(),
     };
-    let event = v
-        .get("hook_event_name")
-        .and_then(|s| s.as_str())
-        .ok_or_else(|| "missing hook_event_name".to_string())?;
+    let event = hook_event_name(v).ok_or_else(|| "missing hook_event_name".to_string())?;
     let cli_session_id = v
         .get("session_id")
+        .or_else(|| v.get("conversationId"))
         .and_then(|s| s.as_str())
         .map(String::from);
     let cwd = v.get("cwd").and_then(|s| s.as_str()).map(String::from);
@@ -328,6 +367,7 @@ fn translate_cli_hook(v: &serde_json::Value) -> Result<CaptureEvent, String> {
         "UserPromptSubmit" => {
             let user_input = v
                 .get("prompt")
+                .or_else(|| v.get("lastUserInput"))
                 .and_then(|s| s.as_str())
                 .unwrap_or("")
                 .to_string();

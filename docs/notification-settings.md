@@ -15,7 +15,9 @@ Commands use `/bin/sh -c` on macOS/Linux and `powershell.exe -NoProfile -NonInte
 
 Each app instance runs at most one notification command at a time. An overlapping command is skipped with an error; commands time out after 10 seconds and their process tree is stopped. Command output is discarded, and automatic failures appear as a toast without blocking agent work or the other delivery methods. The saved command is stored locally in `notifications.json`; avoid putting secrets in it.
 
-Use **Enable agent hooks** once and restart existing Claude/Codex sessions. It installs or updates polakapi-managed hooks while preserving user hooks. Claude supports permission, waiting, completion, and subagent tracking; Codex uses the existing completion hook integration. Agents without compatible hooks still have terminal-bell notifications.
+Use **Enable agent hooks** once and restart existing Claude, Codex, and Antigravity sessions. It installs or updates polakapi-managed hooks while preserving user hooks. Claude supports permission, waiting, completion, and subagent tracking; Codex and Antigravity use completion hook integration. Agents without compatible hooks still have terminal-bell notifications.
+
+If a hook settings file cannot be read, installation reports an error and leaves that file untouched. At startup, polakapi still refreshes the other CLIs' enabled hooks and reports which files failed. An Antigravity stop that reports background work still running does not trigger an **Agent Finished** notification.
 
 Preferences are saved in `notifications.json` in the app configuration directory and propagate to the running main window. Hook events use a bounded, transient SQLite queue; they do not save assistant response content. Old queued events expire after 30 seconds. Idle detection covers events observed by polakapi, not arbitrary external processes or future scheduled tasks.
 

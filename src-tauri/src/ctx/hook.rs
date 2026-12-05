@@ -248,7 +248,24 @@ fn caller_cli(event: &Value) -> String {
     }
 }
 
+pub fn is_antigravity_cli_surface(event: &Value) -> bool {
+    match event.get("transcriptPath").and_then(Value::as_str) {
+        Some(path) if !path.is_empty() => path
+            .replace('\\', "/")
+            .split('/')
+            .any(|part| part == "antigravity-cli"),
+        _ => true,
+    }
+}
+
 pub fn infer_cli(event: &Value) -> &'static str {
+    if event.get("hookEventName").is_some() {
+        return if is_antigravity_cli_surface(event) {
+            "agy"
+        } else {
+            "antigravity"
+        };
+    }
     let camel_case = event
         .get("hook_event_name")
         .and_then(Value::as_str)

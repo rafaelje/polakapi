@@ -534,6 +534,7 @@ mod tests {
         assert!(is_allowed_command("codex"));
         assert!(is_allowed_command("opencode"));
         assert!(is_allowed_command("cursor-agent"));
+        assert!(is_allowed_command("agy"));
         assert!(is_allowed_command("/usr/local/bin/claude"));
         assert!(is_allowed_command("/opt/homebrew/bin/codex"));
         assert!(is_allowed_command("/usr/bin/opencode"));
