@@ -67,3 +67,171 @@ fn session_end_capture_closes_only_its_terminal_session() {
     let log = std::fs::read_to_string(path.with_extension("log")).unwrap();
     assert!(log.contains("event=session-end"));
 }
+
+fn capture_raw(db_path: Option<&Path>, pty_id: Option<&str>, event: Value) -> (String, String) {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_polakapi"));
+    cmd.arg("capture")
+        .env_remove("POLAKAPI_CLI")
+        .env_remove("POLAKAPI_DB_PATH")
+        .env_remove("POLAKAPI_PTY_ID")
+        .env_remove("POLAKAPI_LOG_PATH")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(db_path) = db_path {
+        cmd.env("POLAKAPI_DB_PATH", db_path)
+            .env("POLAKAPI_LOG_PATH", db_path.with_extension("log"));
+    }
+    if let Some(pty_id) = pty_id {
+        cmd.env("POLAKAPI_PTY_ID", pty_id);
+    }
+    let mut child = cmd.spawn().unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(event.to_string().as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    (
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn antigravity_capture_emits_json_and_queues_notification_events() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("polakapi.db");
+    let cli_transcript = dir
+        .path()
+        .join(".gemini/antigravity-cli/brain/conv-1/transcript.jsonl");
+    let ide_transcript = dir
+        .path()
+        .join(".gemini/antigravity-ide/brain/conv-2/transcript.jsonl");
+
+    let (stdout, stderr) = capture_raw(
+        Some(&db_path),
+        Some("pty-agy"),
+        json!({
+            "hookEventName": "SessionStart",
+            "conversationId": "conv-1",
+            "cwd": dir.path(),
+            "transcriptPath": cli_transcript,
+        }),
+    );
+    assert!(stderr.is_empty(), "{stderr}");
+    assert_eq!(serde_json::from_str::<Value>(&stdout).unwrap(), json!({}));
+    assert_eq!(
+        polakapi_lib::db::agent_session::current(&db_path, "pty-agy").as_deref(),
+        Some("conv-1")
+    );
+
+    let (stdout, stderr) = capture_raw(
+        Some(&db_path),
+        Some("pty-agy"),
+        json!({
+            "hookEventName": "PreInvocation",
+            "conversationId": "conv-1",
+            "transcriptPath": cli_transcript,
+        }),
+    );
+    assert!(stderr.is_empty(), "{stderr}");
+    assert_eq!(serde_json::from_str::<Value>(&stdout).unwrap(), json!({}));
+
+    let (stdout, stderr) = capture_raw(
+        Some(&db_path),
+        Some("pty-agy"),
+        json!({
+            "hookEventName": "Stop",
+            "conversationId": "conv-1",
+            "terminationReason": "NO_TOOL_CALL",
+            "transcriptPath": cli_transcript,
+        }),
+    );
+    assert!(stderr.is_empty(), "{stderr}");
+    assert_eq!(
+        serde_json::from_str::<Value>(&stdout).unwrap(),
+        json!({ "decision": "allow" })
+    );
+
+    let (stdout, stderr) = capture_raw(
+        Some(&db_path),
+        Some("pty-agy"),
+        json!({
+            "hookEventName": "Stop",
+            "conversationId": "conv-1",
+            "terminationReason": "USER_CANCELED",
+            "transcriptPath": cli_transcript,
+        }),
+    );
+    assert!(stderr.is_empty(), "{stderr}");
+    assert_eq!(
+        serde_json::from_str::<Value>(&stdout).unwrap(),
+        json!({ "decision": "allow" })
+    );
+
+    // Non-CLI Antigravity surfaces and runs outside polakapi emit valid JSON with no side effects.
+    let (stdout, stderr) = capture_raw(
+        Some(&db_path),
+        Some("pty-agy"),
+        json!({
+            "hookEventName": "Stop",
+            "conversationId": "conv-2",
+            "terminationReason": "NO_TOOL_CALL",
+            "transcriptPath": ide_transcript,
+        }),
+    );
+    assert!(stderr.is_empty(), "{stderr}");
+    assert_eq!(
+        serde_json::from_str::<Value>(&stdout).unwrap(),
+        json!({ "decision": "allow" })
+    );
+
+    let (stdout, stderr) = capture_raw(
+        None,
+        None,
+        json!({
+            "hookEventName": "Stop",
+            "conversationId": "conv-3",
+            "terminationReason": "NO_TOOL_CALL",
+            "transcriptPath": cli_transcript,
+        }),
+    );
+    assert!(stderr.is_empty(), "{stderr}");
+    assert_eq!(
+        serde_json::from_str::<Value>(&stdout).unwrap(),
+        json!({ "decision": "allow" })
+    );
+
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    let mut stmt = conn
+        .prepare("SELECT pty_id, kind, cli FROM notification_events ORDER BY id")
+        .unwrap();
+    let rows: Vec<(String, String, String)> = stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(
+        rows,
+        vec![
+            (
+                "pty-agy".to_string(),
+                "started".to_string(),
+                "agy".to_string()
+            ),
+            (
+                "pty-agy".to_string(),
+                "finished".to_string(),
+                "agy".to_string()
+            ),
+            (
+                "pty-agy".to_string(),
+                "ended".to_string(),
+                "agy".to_string()
+            ),
+        ]
+    );
+}
