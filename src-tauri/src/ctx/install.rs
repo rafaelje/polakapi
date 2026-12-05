@@ -50,7 +50,10 @@ enum Format {
 #[tauri::command]
 pub fn ctx_sync_hooks(app: tauri::AppHandle) -> Result<SyncResult, String> {
     let config = config::config_path_for_app(&app)
-        .map(|path| config::parse(&config::read_raw(&path)))
+        .map(|path| {
+            config::mirror_for_sandbox(&path);
+            config::parse(&config::read_raw(&path))
+        })
         .unwrap_or_default();
     sync_for_current_binary(&config)
 }
@@ -315,7 +318,7 @@ fn add_group(hooks: &mut Map<String, Value>, event: &str, matcher: Option<&str>,
 /// Writes through a sibling temp file so a crash mid-write never leaves Claude
 /// with a truncated settings file. A symlinked settings file (dotfiles setups)
 /// is written through to its target, keeping the link and the target's mode.
-fn write_atomically(path: &Path, text: &str) -> Result<(), String> {
+pub(crate) fn write_atomically(path: &Path, text: &str) -> Result<(), String> {
     let target = match std::fs::canonicalize(path) {
         Ok(target) => target,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {

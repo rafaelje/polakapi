@@ -120,8 +120,32 @@ pub fn parse(raw: &Value) -> CtxConfig {
     }
 }
 
+pub fn sandbox_cache_path(source_path: &Path) -> PathBuf {
+    use sha2::{Digest, Sha256};
+    let hash = format!(
+        "{:x}",
+        Sha256::digest(source_path.as_os_str().as_encoded_bytes())
+    );
+    std::env::temp_dir()
+        .join("polakapi")
+        .join("ctx-configs")
+        .join(format!("{}.json", &hash[..16]))
+}
+
+pub fn mirror_for_sandbox(source_path: &Path) {
+    if let Ok(text) = std::fs::read_to_string(source_path) {
+        if serde_json::from_str::<Value>(&text).is_ok() {
+            let _ = crate::ctx::install::write_atomically(&sandbox_cache_path(source_path), &text);
+        }
+    }
+}
+
 pub fn load_from_env() -> CtxConfig {
     match config_path_from_env() {
+        Some(path) if path.is_file() => parse(&read_raw(&path)),
+        Some(path) if std::env::var_os("ANTIGRAVITY_SOURCE_METADATA").is_some() => {
+            parse(&read_raw(&sandbox_cache_path(&path)))
+        }
         Some(path) => parse(&read_raw(&path)),
         None => CtxConfig::default(),
     }

@@ -114,7 +114,7 @@ function renderList(): void {
   if (agents.length === 0) {
     message(
       listEl,
-      "No agent CLI is running. Start claude, codex, opencode or cursor-agent in a terminal pane.",
+      "No agent CLI is running. Start claude, codex, opencode, cursor-agent or agy in a terminal pane.",
     );
     return;
   }

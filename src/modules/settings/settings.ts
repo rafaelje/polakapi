@@ -42,7 +42,7 @@ async function start(): Promise<void> {
       <button type="button" class="settings-nav-item" data-section="voice" aria-current="false"><span aria-hidden="true">🎤</span> Voice control</button>
     </aside>
     <main>
-      <section class="settings-panel" data-panel="app"><h2>App</h2><div class="settings-group"></div><p class="settings-note">Agent alerts require CLI hooks. Permission and input alerts are available for Claude; completion alerts work with Claude and Codex hooks. Restart agent sessions after enabling hooks.</p></section>
+      <section class="settings-panel" data-panel="app"><h2>App</h2><div class="settings-group"></div><p class="settings-note">Agent alerts require CLI hooks. Permission and input alerts are available for Claude; completion alerts work with Claude, Codex, and Antigravity hooks. Restart agent sessions after enabling hooks.</p></section>
       <section class="settings-panel" data-panel="usage" hidden><h2>Usage counters</h2><div class="settings-group settings-group-usage"></div><p class="settings-note">Choose the CLI counters shown in the top toolbar. Changes apply immediately and are saved for next time. Turn them all off to hide every counter.</p></section>
       <section class="settings-panel" data-panel="context" hidden><h2>Context Mode</h2><div class="settings-group settings-group-context"></div><p class="settings-note">Switching a supported CLI on installs two hooks: one reroutes large shell output, the other tells the agent how to search it. Antigravity uses <code>~/.gemini/config/hooks.json</code>. They only act inside polakapi terminals and are removed when you switch the CLI off. Restart agent sessions that were already open.</p></section>
       <section class="settings-panel" data-panel="telegram" hidden><h2>Telegram</h2><div class="settings-group settings-group-telegram"></div><p class="settings-note">The bot runs inside polakapi and only answers while it is open. Each message starts the chosen CLI without a terminal, with polakapi's tools and none of the CLI's own shell or file tools. Turns are logged to <code>telegram-audit.jsonl</code> in polakapi's data folder.</p></section>
@@ -109,8 +109,9 @@ async function start(): Promise<void> {
     button("Enable agent hooks", async () => {
       await invoke("prompt_install_hooks", { cli: "claude" });
       await invoke("prompt_install_hooks", { cli: "codex" });
+      await invoke("prompt_install_hooks", { cli: "agy" });
       status.textContent =
-        "Hooks enabled. Restart existing Claude and Codex sessions to load them.";
+        "Hooks enabled. Restart existing Claude, Codex, and Antigravity sessions to load them.";
     }),
   );
   row(

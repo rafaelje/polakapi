@@ -22,6 +22,10 @@ fn antigravity_syncs_native_groups_idempotently_and_follows_its_toggle() {
         "run_command"
     );
     assert_eq!(
+        root["polakapi-context-mode"]["PreInvocation"][0]["command"],
+        "'/opt/polakapi' ctx-hook --for agy"
+    );
+    assert_eq!(
         root["polakapi-context-mode"]["SessionStart"][0]["command"],
         "'/opt/polakapi' ctx-hook --for agy"
     );

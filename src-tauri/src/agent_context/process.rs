@@ -16,7 +16,7 @@ use crate::memory::tree_maps;
 const MB: u64 = 1024 * 1024;
 
 /// The AI CLIs a shell pane can be running, as hooks record them.
-const AGENT_CLIS: [&str; 3] = ["claude", "codex", "cursor-agent"];
+const AGENT_CLIS: [&str; 4] = ["claude", "codex", "cursor-agent", "agy"];
 
 #[derive(Debug, Clone, Copy, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -113,8 +113,11 @@ fn cli_bits(name: &OsStr, cmd: &[OsString]) -> u8 {
 /// script a runtime was started with, such as `node …/codex/bin/codex.js` or
 /// `node …/cursor-agent/versions/…/index.js`.
 fn names_cli(name: &OsStr, cmd: &[OsString], cli: &str) -> bool {
+    let matches_cli = |candidate: &OsStr| {
+        candidate == OsStr::new(cli) || (cli == "agy" && candidate == OsStr::new("antigravity"))
+    };
     let is_program = |path: &Path| {
-        path.file_stem() == Some(OsStr::new(cli))
+        path.file_stem().is_some_and(matches_cli)
             && matches!(
                 path.extension().and_then(OsStr::to_str),
                 None | Some("exe" | "cmd" | "js" | "mjs" | "cjs")
@@ -124,7 +127,7 @@ fn names_cli(name: &OsStr, cmd: &[OsString], cli: &str) -> bool {
         matches!(
             path.extension().and_then(OsStr::to_str),
             Some("js" | "mjs" | "cjs")
-        ) && path.components().any(|part| part.as_os_str() == cli)
+        ) && path.components().any(|part| matches_cli(part.as_os_str()))
     };
     is_program(Path::new(name))
         || cmd.iter().take(3).any(|arg| {
@@ -217,6 +220,12 @@ mod tests {
             ],
             "cursor-agent"
         ));
+        assert!(is_cli(
+            "agy",
+            &["/home/u/.local/bin/agy", "--continue"],
+            "agy"
+        ));
+        assert!(is_cli("antigravity", &["antigravity"], "agy"));
     }
 
     #[test]
@@ -237,6 +246,12 @@ mod tests {
         assert!(!stats.runs_cli("claude"));
         assert!(!stats.runs_cli("unknown"));
         assert!(!ProcessStats::default().runs_cli("codex"));
+        let agy_stats = ProcessStats {
+            agent_clis: cli_bits(OsStr::new("agy"), &[]),
+            ..Default::default()
+        };
+        assert!(agy_stats.runs_cli("agy"));
+        assert!(!agy_stats.runs_cli("codex"));
     }
 
     #[test]

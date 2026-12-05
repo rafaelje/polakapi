@@ -101,28 +101,65 @@ pub fn run(args: &[String]) -> i32 {
     let Ok(bin) = std::env::current_exe() else {
         return 0;
     };
+    let in_polakapi_terminal = std::env::var_os("POLAKAPI_PTY_ID").is_some();
+    let cli = caller_cli(&event);
+    if target == Target::Antigravity && in_polakapi_terminal && cli == target.binary() {
+        if let Some(config_path) = config::config_path_from_env() {
+            config::mirror_for_sandbox(&config_path);
+        }
+        if let (Some(session), Some(workspace)) = (
+            event.get("conversationId").and_then(Value::as_str),
+            antigravity_workspace(&event),
+        ) {
+            paths::record_antigravity_workspace(session, &workspace);
+        }
+    }
+    let effective_bin = if target == Target::Antigravity && in_polakapi_terminal {
+        sandbox_accessible_bin(&bin, &event)
+    } else {
+        bin.to_string_lossy().into_owned()
+    };
+    let already_instructed =
+        target == Target::Antigravity && is_conversation_instructed(&event, &effective_bin);
     let env = HookEnv {
         target,
-        in_polakapi_terminal: std::env::var_os("POLAKAPI_PTY_ID").is_some(),
-        cli: caller_cli(&event),
+        in_polakapi_terminal,
+        cli,
         config: config::load_from_env(),
-        bin: bin.to_string_lossy().into_owned(),
+        bin: effective_bin,
+        already_instructed,
     };
     if target != Target::Antigravity || env.cli == target.binary() {
-        record_session_start(&event);
+        record_session(&event, target);
     }
     name_store(&event, &env);
     let decision = decide(&event, &env);
     log_decision(&event, &env, &decision);
     match decision {
-        Ok(reply) => println!("{reply}"),
+        Ok(reply) => {
+            if target == Target::Antigravity
+                && event_name(&event).is_some_and(|n| matches!(n, "SessionStart" | "PreInvocation"))
+            {
+                mark_conversation_instructed(&event, &env.bin);
+            }
+            println!("{reply}");
+        }
         // Cursor documents that a malformed answer to a permission hook blocks
         // the action. Empty output did not block in testing, but an empty JSON
         // object is valid under any reading of that rule.
         Err(_) if target == Target::Cursor => println!("{{}}"),
         Err(_) if target == Target::Antigravity => {
             if event_name(&event).is_some_and(|name| name == "PreToolUse") {
-                println!("{}", json!({ "decision": "allow" }));
+                let decision = if event
+                    .pointer("/toolCall/args/BypassSandbox")
+                    .and_then(Value::as_bool)
+                    == Some(true)
+                {
+                    "ask"
+                } else {
+                    "allow"
+                };
+                println!("{}", json!({ "decision": decision }));
             } else {
                 println!("{{}}");
             }
@@ -206,7 +243,12 @@ fn log_decision(event: &Value, env: &HookEnv, decision: &Result<Value, String>) 
         .map(|command| format!(" | {}", intercept::program_name(command)))
         .unwrap_or_default();
     let outcome = match decision {
-        Ok(_) if name.eq_ignore_ascii_case("sessionstart") => "instructions sent".to_string(),
+        Ok(_)
+            if name.eq_ignore_ascii_case("sessionstart")
+                || name.eq_ignore_ascii_case("preinvocation") =>
+        {
+            "instructions sent".to_string()
+        }
         Ok(_) if env.target == Target::Codex => {
             "denied with context wrapper instructions".to_string()
         }
@@ -226,9 +268,14 @@ fn log_decision(event: &Value, env: &HookEnv, decision: &Result<Value, String>) 
 /// /context window follow `/clear` and new sessions instead of showing the last
 /// one. Done here as well as in the capture hook because Cursor has no capture
 /// hook, and context mode must work for users who never enabled notifications.
-fn record_session_start(event: &Value) {
-    let starting = event_name(event).is_some_and(|name| name.eq_ignore_ascii_case("sessionstart"));
-    if !starting {
+fn record_session(event: &Value, target: Target) {
+    let Some(name) = event_name(event) else {
+        return;
+    };
+    let starting = name.eq_ignore_ascii_case("sessionstart");
+    let agy_active = target == Target::Antigravity
+        && (name.eq_ignore_ascii_case("preinvocation") || name.eq_ignore_ascii_case("pretooluse"));
+    if !starting && !agy_active {
         return;
     }
     let (Ok(pty_id), Some(db_path), Some(session)) = (
@@ -241,19 +288,113 @@ fn record_session_start(event: &Value) {
     ) else {
         return;
     };
+    let db_path = std::path::Path::new(&db_path);
+    if !starting && crate::db::agent_session::current(db_path, &pty_id).as_deref() == Some(session)
+    {
+        return;
+    }
     let cli = caller_cli(event);
-    let cwd = event
-        .get("cwd")
-        .and_then(Value::as_str)
-        .filter(|cwd| !cwd.is_empty());
+    let antigravity_cwd = (target == Target::Antigravity)
+        .then(|| antigravity_workspace(event))
+        .flatten()
+        .map(|dir| dir.to_string_lossy().into_owned());
+    let cwd = antigravity_cwd.as_deref().or_else(|| {
+        event
+            .get("cwd")
+            .and_then(Value::as_str)
+            .filter(|cwd| !cwd.is_empty())
+    });
     // A failed record only costs the scoping; it must never break the session.
-    let _ = crate::db::agent_session::record_start(
-        std::path::Path::new(&db_path),
-        &pty_id,
-        &cli,
-        session,
-        cwd,
-    );
+    let _ = crate::db::agent_session::record_start(db_path, &pty_id, &cli, session, cwd);
+}
+
+fn antigravity_workspace(event: &Value) -> Option<std::path::PathBuf> {
+    event
+        .get("workspacePaths")
+        .and_then(Value::as_array)
+        .and_then(|list| list.first())
+        .and_then(Value::as_str)
+        .or_else(|| event.get("cwd").and_then(Value::as_str))
+        .filter(|dir| !dir.is_empty())
+        .map(std::path::PathBuf::from)
+}
+
+fn instruction_marker_path(event: &Value) -> Option<std::path::PathBuf> {
+    let conversation = event.get("conversationId")?.as_str()?;
+    if !paths::is_safe_session(conversation) {
+        return None;
+    }
+    let base = std::env::var_os("POLAKAPI_DB_PATH")
+        .and_then(|db| {
+            std::path::PathBuf::from(db)
+                .parent()
+                .map(std::path::Path::to_path_buf)
+        })
+        .unwrap_or_else(|| std::env::temp_dir().join("polakapi"));
+    Some(base.join("ctx-instructed").join(conversation))
+}
+
+fn is_conversation_instructed(event: &Value, bin: &str) -> bool {
+    instruction_marker_path(event)
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .is_some_and(|recorded| recorded.trim() == bin)
+}
+
+fn mark_conversation_instructed(event: &Value, bin: &str) {
+    if let Some(path) = instruction_marker_path(event) {
+        let _ = crate::ctx::install::write_atomically(&path, bin);
+    }
+}
+
+/// Antigravity runs `run_command` inside a filesystem sandbox that mounts
+/// system binaries, the workspace, and `/tmp`, hiding binaries in other user
+/// directories (such as a staging build). Stage outside binaries into `/tmp`.
+fn sandbox_accessible_bin(bin: &std::path::Path, event: &Value) -> String {
+    let workspace = antigravity_workspace(event).or_else(|| {
+        std::env::var_os(paths::PROJECT_DIR_ENV)
+            .filter(|dir| !dir.is_empty())
+            .map(std::path::PathBuf::from)
+    });
+    let in_system = cfg!(unix) && (bin.starts_with("/usr/") || bin.starts_with("/bin/"));
+    let in_workspace = workspace.as_deref().is_some_and(|dir| bin.starts_with(dir));
+    if in_system || in_workspace {
+        return bin.to_string_lossy().into_owned();
+    }
+    stage_bin_in_temp(bin).unwrap_or_else(|| bin.to_string_lossy().into_owned())
+}
+
+fn stage_bin_in_temp(bin: &std::path::Path) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let name = bin.file_name()?;
+    let hash = format!("{:x}", Sha256::digest(bin.as_os_str().as_encoded_bytes()));
+    let dir = std::env::temp_dir()
+        .join("polakapi")
+        .join("bin")
+        .join(&hash[..12]);
+    std::fs::create_dir_all(&dir).ok()?;
+    let target = dir.join(name);
+    let src_meta = std::fs::metadata(bin).ok()?;
+    let up_to_date = std::fs::metadata(&target).ok().is_some_and(|dst_meta| {
+        dst_meta.len() == src_meta.len()
+            && match (src_meta.modified(), dst_meta.modified()) {
+                (Ok(src_time), Ok(dst_time)) => dst_time >= src_time,
+                _ => false,
+            }
+    });
+    if !up_to_date {
+        let mut builder = tempfile::Builder::new();
+        builder.prefix(".polakapi-bin-");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            builder.permissions(std::fs::Permissions::from_mode(0o755));
+        }
+        let mut temp = builder.tempfile_in(&dir).ok()?;
+        let mut source = std::fs::File::open(bin).ok()?;
+        std::io::copy(&mut source, &mut temp).ok()?;
+        temp.into_temp_path().persist(&target).ok()?;
+    }
+    Some(target.to_string_lossy().into_owned())
 }
 
 /// The CLI behind this call. A CLI started by hand in a shell pane has no
@@ -269,18 +410,20 @@ fn caller_cli(event: &Value) -> String {
 
 pub fn infer_cli(event: &Value) -> &'static str {
     if event.get("hookEventName").is_some() {
-        let cli_transcript = event
+        let non_cli = event
             .get("transcriptPath")
             .and_then(Value::as_str)
+            .filter(|path| !path.is_empty())
             .is_some_and(|path| {
-                path.replace('\\', "/")
+                !path
+                    .replace('\\', "/")
                     .split('/')
                     .any(|part| part == "antigravity-cli")
             });
-        return if cli_transcript {
-            Target::Antigravity.binary()
-        } else {
+        return if non_cli {
             "antigravity"
+        } else {
+            Target::Antigravity.binary()
         };
     }
     let camel_case = event
@@ -308,6 +451,7 @@ pub struct HookEnv {
     pub cli: String,
     pub config: CtxConfig,
     pub bin: String,
+    pub already_instructed: bool,
 }
 
 /// The whole decision, free of I/O so it can be tested directly.
@@ -343,12 +487,17 @@ pub fn decide(event: &Value, env: &HookEnv) -> Result<Value, String> {
         .to_ascii_lowercase();
     match name.as_str() {
         "pretooluse" => pre_tool_use(event, env),
+        "preinvocation" if target == Target::Antigravity => {
+            if env.already_instructed {
+                return Err("session already received context mode instructions".into());
+            }
+            let text = instructions_for(target, &env.bin);
+            Ok(json!({
+                "injectSteps": [{ "systemMessage": { "systemMessage": text } }],
+            }))
+        }
         "sessionstart" => {
-            let text = if target == Target::Codex {
-                format!("{}\nLarge-output shell commands are denied with a reason containing the polakapi ctx exec command to retry. Run that command to store the output.", instructions(&env.bin))
-            } else {
-                instructions(&env.bin)
-            };
+            let text = instructions_for(target, &env.bin);
             Ok(match target {
                 Target::Claude | Target::Codex => json!({
                     "hookSpecificOutput": {
@@ -389,6 +538,11 @@ fn pre_tool_use(event: &Value, env: &HookEnv) -> Result<Value, String> {
         == Some(true)
     {
         return Err("runs in the background".into());
+    }
+    if target == Target::Antigravity
+        && input.get("BypassSandbox").and_then(Value::as_bool) == Some(true)
+    {
+        return Err("bypasses sandbox".into());
     }
     let command = input
         .get("command")
@@ -432,6 +586,19 @@ fn pre_tool_use(event: &Value, env: &HookEnv) -> Result<Value, String> {
             "overwrite": { "CommandLine": updated["command"] },
         }),
     })
+}
+
+fn instructions_for(target: Target, bin: &str) -> String {
+    let base = instructions(bin);
+    match target {
+        Target::Codex => format!(
+            "{base}\nLarge-output shell commands are denied with a reason containing the polakapi ctx exec command to retry. Run that command to store the output."
+        ),
+        Target::Antigravity => format!(
+            "{base}\nAntigravity notes: PreToolUse rewrites eligible sandboxed run_command calls (a hook-rewrite notice on CommandLine is normal; do not re-run or set BypassSandbox because of it). Run ctx search, ctx read, and ctx list inside the standard sandbox (BypassSandbox: false), and keep using read_file for direct file reads."
+        ),
+        Target::Claude | Target::Cursor => base,
+    }
 }
 
 fn instructions(bin: &str) -> String {

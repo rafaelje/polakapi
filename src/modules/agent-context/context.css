@@ -199,6 +199,10 @@ select.ctx-input {
   color: #b98bd0;
 }
 
+.ctx-badge[data-cli="agy"] {
+  color: #e04fbe;
+}
+
 .ctx-bar {
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   letter-spacing: -1px;

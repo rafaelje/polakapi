@@ -11,6 +11,7 @@ fn env(enabled: bool, cli: &str) -> HookEnv {
             ..CtxConfig::default()
         },
         bin: "/opt/polakapi".to_string(),
+        already_instructed: false,
     }
 }
 
@@ -73,7 +74,16 @@ fn antigravity_injects_native_session_instructions() {
         .unwrap();
     assert!(instructions.contains("ctx search"));
     assert!(instructions.contains("ctx read"));
+    assert!(instructions.contains("BypassSandbox: false"));
     assert!(reply.get("hookSpecificOutput").is_none());
+
+    let pre_reply = respond(&json!({"hookEventName": "PreInvocation"}), &agy_env()).unwrap();
+    assert_eq!(pre_reply, reply);
+
+    let mut instructed = agy_env();
+    instructed.already_instructed = true;
+    assert!(respond(&json!({"hookEventName": "PreInvocation"}), &instructed).is_none());
+    assert!(respond(&json!({"hookEventName": "SessionStart"}), &instructed).is_some());
 }
 
 #[test]
@@ -94,6 +104,9 @@ fn antigravity_hooks_leave_other_sessions_and_unsafe_rewrites_alone() {
     let mut daemon = event.clone();
     daemon["toolCall"]["args"]["IsDaemon"] = json!(true);
     assert!(respond(&daemon, &agy_env()).is_none());
+    let mut unsandboxed = event.clone();
+    unsandboxed["toolCall"]["args"]["BypassSandbox"] = json!(true);
+    assert!(respond(&unsandboxed, &agy_env()).is_none());
     let mut file_tool = event.clone();
     file_tool["toolCall"]["name"] = json!("read_file");
     assert!(respond(&file_tool, &agy_env()).is_none());

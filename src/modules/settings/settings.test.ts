@@ -37,7 +37,7 @@ vi.mock("@tauri-apps/api/event", () => ({ emit: vi.fn(), listen: vi.fn() }));
 
 import { loadPreferences, savePreferences } from "./preferences";
 import { deliverNotification, runNotificationCommand } from "./notifications";
-import { InvokeError } from "../../shared/tauri/invoke";
+import { invoke, InvokeError } from "../../shared/tauri/invoke";
 
 const input = () =>
   document.querySelector<HTMLInputElement>('[aria-label="Notification Command"]')!;
@@ -119,5 +119,19 @@ describe("notification command settings", () => {
         expect.objectContaining({ command: "" }),
       ),
     );
+  });
+  it("installs agent hooks for Claude, Codex, and Antigravity", async () => {
+    const button = [...document.querySelectorAll("button")].find(
+      (el) => el.textContent === "Enable agent hooks",
+    )!;
+    button.click();
+    await vi.waitFor(() =>
+      expect(document.querySelector(".settings-status")?.textContent).toContain(
+        "Restart existing Claude, Codex, and Antigravity sessions",
+      ),
+    );
+    expect(invoke).toHaveBeenCalledWith("prompt_install_hooks", { cli: "claude" });
+    expect(invoke).toHaveBeenCalledWith("prompt_install_hooks", { cli: "codex" });
+    expect(invoke).toHaveBeenCalledWith("prompt_install_hooks", { cli: "agy" });
   });
 });

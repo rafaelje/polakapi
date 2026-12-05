@@ -44,7 +44,7 @@ export const CONTEXT_MODE_CLIS: readonly ContextModeCliInfo[] = [
     id: "agy",
     label: "Antigravity",
     enforcement:
-      "Installs command and session-start hooks in ~/.gemini/config/hooks.json. Routes large shell output through polakapi and tells the agent how to search it. Restart agy after changing hooks.",
+      "Installs SessionStart, PreInvocation, and PreToolUse hooks in ~/.gemini/config/hooks.json. Routes large sandboxed run_command output through polakapi and injects search instructions for new and resumed sessions.",
   },
   {
     id: "claude",

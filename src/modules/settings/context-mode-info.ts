@@ -50,7 +50,7 @@ function sections(preferences: ContextModePreferences): Section[] {
       heading: "Which CLIs it works with",
       items: [
         "Claude Code and Cursor (the cursor-agent CLI): working, verified against real sessions.",
-        "Antigravity (agy): uses PreToolUse to rewrite run_command arguments without granting permissions, and SessionStart to inject search instructions and identify the conversation. These global hooks also load in Antigravity's other surfaces; polakapi only routes CLI sessions running inside its terminals.",
+        "Antigravity (agy): uses PreToolUse to rewrite sandboxed run_command arguments (leaving BypassSandbox prompts untouched), plus SessionStart and PreInvocation to register new or resumed conversations and inject search instructions. Global hooks in ~/.gemini/config/hooks.json leave Antigravity IDE and non-polakapi sessions untouched.",
         "Codex: denies large-output shell commands with a reason asking it to retry through polakapi ctx exec. Restart Codex and review and trust the new hooks at startup; polakapi does not write trust hashes.",
         "OpenCode: not connected yet. Its toggle is saved but changes nothing.",
         "Agent sessions that were already open need a restart to pick up the change.",

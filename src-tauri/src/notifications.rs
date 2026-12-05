@@ -28,10 +28,33 @@ fn connection(path: &Path) -> Result<Connection, String> {
     Ok(conn)
 }
 
+pub(crate) fn is_non_cli_antigravity_surface(value: &Value) -> bool {
+    value.get("hookEventName").is_some()
+        && value
+            .get("transcriptPath")
+            .and_then(Value::as_str)
+            .is_some_and(|path| {
+                !path
+                    .replace('\\', "/")
+                    .split('/')
+                    .any(|part| part == "antigravity-cli")
+            })
+}
+
 fn hook_kind(value: &Value) -> Option<&'static str> {
-    match value.get("hook_event_name")?.as_str()? {
-        "UserPromptSubmit" | "PostToolUse" | "SubagentStart" => Some("started"),
-        "Stop" => Some("finished"),
+    let name = value
+        .get("hook_event_name")
+        .or_else(|| value.get("hookEventName"))?
+        .as_str()?;
+    match name {
+        "UserPromptSubmit" | "PreInvocation" | "PostToolUse" | "SubagentStart" => Some("started"),
+        "Stop" => {
+            if value.get("terminationReason").and_then(Value::as_str) == Some("USER_CANCELED") {
+                Some("ended")
+            } else {
+                Some("finished")
+            }
+        }
         "SessionEnd" | "SubagentStop" => Some("ended"),
         "Notification" => match value.get("notification_type")?.as_str()? {
             "permission_prompt" => Some("permission"),
@@ -46,7 +69,10 @@ fn hook_scope(pty_id: &str, value: &Value) -> Option<String> {
     if let Some(agent_id) = value.get("agent_id").and_then(Value::as_str) {
         Some(format!("{pty_id}:subagent:{agent_id}"))
     } else if matches!(
-        value.get("hook_event_name").and_then(Value::as_str),
+        value
+            .get("hook_event_name")
+            .or_else(|| value.get("hookEventName"))
+            .and_then(Value::as_str),
         Some("SubagentStart" | "SubagentStop")
     ) {
         None
@@ -56,6 +82,9 @@ fn hook_scope(pty_id: &str, value: &Value) -> Option<String> {
 }
 
 pub fn capture_hook(path: &Path, value: &Value) -> Result<(), String> {
+    if is_non_cli_antigravity_surface(value) {
+        return Ok(());
+    }
     let Some(kind) = hook_kind(value) else {
         return Ok(());
     };
@@ -68,7 +97,17 @@ pub fn capture_hook(path: &Path, value: &Value) -> Result<(), String> {
     let Some(pty_id) = hook_scope(&pty_id, value) else {
         return Ok(());
     };
-    let cli = std::env::var("POLAKAPI_CLI").unwrap_or_else(|_| "Agent".into());
+    let cli = std::env::var("POLAKAPI_CLI")
+        .ok()
+        .filter(|cli| !cli.is_empty())
+        .unwrap_or_else(|| {
+            let inferred = crate::ctx::hook::infer_cli(value);
+            if inferred == "antigravity" {
+                "agy".to_string()
+            } else {
+                inferred.to_string()
+            }
+        });
     let conn = connection(path)?;
     conn.execute(
         "INSERT INTO notification_events (pty_id, kind, cli) VALUES (?1, ?2, ?3)",
@@ -390,6 +429,30 @@ mod tests {
             ),
             None
         );
+        assert_eq!(
+            hook_kind(&json!({"hookEventName":"PreInvocation"})),
+            Some("started")
+        );
+        assert_eq!(
+            hook_kind(&json!({"hookEventName":"PostToolUse"})),
+            Some("started")
+        );
+        assert_eq!(
+            hook_kind(&json!({"hookEventName":"Stop", "terminationReason":"NO_TOOL_CALL"})),
+            Some("finished")
+        );
+        assert_eq!(
+            hook_kind(&json!({"hookEventName":"Stop", "terminationReason":"USER_CANCELED"})),
+            Some("ended")
+        );
+        assert!(!is_non_cli_antigravity_surface(&json!({
+            "hookEventName": "Stop",
+            "transcriptPath": "/home/u/.gemini/antigravity-cli/brain/c/transcript.jsonl",
+        })));
+        assert!(is_non_cli_antigravity_surface(&json!({
+            "hookEventName": "Stop",
+            "transcriptPath": "/home/u/.gemini/antigravity-ide/brain/c/transcript.jsonl",
+        })));
     }
 }
 

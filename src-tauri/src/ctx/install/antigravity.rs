@@ -58,6 +58,7 @@ pub(super) fn apply(root: &mut Value, bin: &str, enabled: bool) -> Result<(), St
             "PreToolUse",
             json!({ "matcher": "run_command", "hooks": [handler.clone()] }),
         ),
+        ("PreInvocation", handler.clone()),
         ("SessionStart", handler),
     ] {
         events

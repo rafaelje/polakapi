@@ -54,8 +54,6 @@ pub fn run() -> i32 {
 }
 
 fn try_run() -> Result<Option<CaptureEvent>, String> {
-    let db_path =
-        std::env::var("POLAKAPI_DB_PATH").map_err(|_| "POLAKAPI_DB_PATH not set".to_string())?;
     let mut buf = String::new();
     std::io::stdin()
         .read_to_string(&mut buf)
@@ -65,12 +63,35 @@ fn try_run() -> Result<Option<CaptureEvent>, String> {
     }
     let v: serde_json::Value =
         serde_json::from_str(&buf).map_err(|e| format!("parse json: {e}"))?;
-    if let Err(error) = crate::notifications::capture_hook(std::path::Path::new(&db_path), &v) {
+    let is_antigravity = v.get("hookEventName").is_some();
+    if is_antigravity {
+        print_antigravity_reply(&v);
+        if crate::notifications::is_non_cli_antigravity_surface(&v)
+            || std::env::var_os("POLAKAPI_DB_PATH").is_none()
+            || std::env::var_os("POLAKAPI_PTY_ID").is_none()
+        {
+            return Ok(None);
+        }
+    }
+    let db_path =
+        std::env::var("POLAKAPI_DB_PATH").map_err(|_| "POLAKAPI_DB_PATH not set".to_string())?;
+    let db_path = std::path::Path::new(&db_path);
+    if let Err(error) = crate::notifications::capture_hook(db_path, &v) {
         eprintln!("polakapi notification capture: {error}");
     }
+    if is_antigravity && matches!(hook_event_name(&v), Some("PreInvocation")) {
+        record_antigravity_session_if_needed(db_path, &v);
+    }
     if matches!(
-        v.get("hook_event_name").and_then(serde_json::Value::as_str),
-        Some("Notification" | "SubagentStart" | "SubagentStop" | "PostToolUse")
+        hook_event_name(&v),
+        Some(
+            "Notification"
+                | "SubagentStart"
+                | "SubagentStop"
+                | "PostToolUse"
+                | "PreInvocation"
+                | "PostInvocation"
+        )
     ) {
         return Ok(None);
     }
@@ -92,7 +113,7 @@ fn try_run() -> Result<Option<CaptureEvent>, String> {
         // ctx-hook records the same start, so a locked database only costs a
         // log line here rather than failing a SessionStart that happened.
         if let Err(error) = crate::db::agent_session::record_start(
-            std::path::Path::new(&db_path),
+            db_path,
             pty_id,
             cli,
             cli_session_id,
@@ -102,7 +123,7 @@ fn try_run() -> Result<Option<CaptureEvent>, String> {
         }
     }
     if matches!(event, CaptureEvent::SessionEnd { .. }) {
-        let db = crate::db::Db::open(std::path::Path::new(&db_path))?;
+        let db = crate::db::Db::open(db_path)?;
         crate::db::apply_event(&db, &event)?;
     }
     Ok(Some(event))
@@ -302,22 +323,66 @@ fn chrono_like(secs: u64) -> (u64, u64, u64, u64, u64, u64) {
 ///
 /// `POLAKAPI_PTY_ID` is the bridge attribute to the polakapi terminal
 /// tab. `POLAKAPI_CLI` disambiguates `claude` | `codex` | `opencode`.
+fn hook_event_name(v: &serde_json::Value) -> Option<&str> {
+    v.get("hook_event_name")
+        .or_else(|| v.get("hookEventName"))
+        .and_then(serde_json::Value::as_str)
+}
+
+fn print_antigravity_reply(v: &serde_json::Value) {
+    if matches!(hook_event_name(v), Some("Stop" | "PreToolUse")) {
+        println!(r#"{{"decision":"allow"}}"#);
+    } else {
+        println!("{{}}");
+    }
+}
+
+fn record_antigravity_session_if_needed(db_path: &std::path::Path, v: &serde_json::Value) {
+    let (Ok(pty_id), Some(session)) = (
+        std::env::var("POLAKAPI_PTY_ID"),
+        v.get("conversationId").and_then(serde_json::Value::as_str),
+    ) else {
+        return;
+    };
+    if crate::db::agent_session::current(db_path, &pty_id).as_deref() == Some(session) {
+        return;
+    }
+    let cwd = v
+        .get("workspacePaths")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|list| list.first())
+        .and_then(serde_json::Value::as_str)
+        .or_else(|| v.get("cwd").and_then(serde_json::Value::as_str));
+    let _ = crate::db::agent_session::record_start(db_path, &pty_id, "agy", session, cwd);
+}
+
 fn translate_cli_hook(v: &serde_json::Value) -> Result<CaptureEvent, String> {
     let pty_id =
         std::env::var("POLAKAPI_PTY_ID").map_err(|_| "POLAKAPI_PTY_ID not set".to_string())?;
     let cli = match std::env::var("POLAKAPI_CLI") {
         Ok(cli) if !cli.is_empty() => cli,
-        _ => crate::ctx::hook::infer_cli(v).to_string(),
+        _ => {
+            let inferred = crate::ctx::hook::infer_cli(v);
+            if inferred == "antigravity" {
+                "agy".to_string()
+            } else {
+                inferred.to_string()
+            }
+        }
     };
-    let event = v
-        .get("hook_event_name")
-        .and_then(|s| s.as_str())
-        .ok_or_else(|| "missing hook_event_name".to_string())?;
+    let event = hook_event_name(v).ok_or_else(|| "missing hook_event_name".to_string())?;
     let cli_session_id = v
         .get("session_id")
+        .or_else(|| v.get("conversationId"))
         .and_then(|s| s.as_str())
         .map(String::from);
-    let cwd = v.get("cwd").and_then(|s| s.as_str()).map(String::from);
+    let cwd = v
+        .get("workspacePaths")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|list| list.first())
+        .and_then(serde_json::Value::as_str)
+        .or_else(|| v.get("cwd").and_then(|s| s.as_str()))
+        .map(String::from);
     match event {
         "SessionStart" => Ok(CaptureEvent::SessionStart {
             pty_id,
