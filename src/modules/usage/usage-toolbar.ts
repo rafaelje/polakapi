@@ -332,16 +332,26 @@ function pickCursor(report: UsageReport): Pick {
 function pickAntigravity(report: UsageReport): Pick {
   const summary = report.antigravitySummary;
   const windows = summary?.available ? summary.windows : [];
-  const mostUsed = (kind: string): number | null => {
-    const values = windows.filter((window) => window.kind === kind && window.usedPercent !== null);
-    return values.length ? Math.max(...values.map((window) => window.usedPercent!)) : null;
+  const topWindow = (kind: string) => {
+    const candidates = windows.filter(
+      (window) => window.kind === kind && window.usedPercent !== null,
+    );
+    if (!candidates.length) return null;
+    return candidates.reduce((best, current) =>
+      current.usedPercent! > best.usedPercent! ? current : best,
+    );
   };
-  const session = mostUsed("5h");
-  const weekly = mostUsed("weekly");
+  const sessionWin = topWindow("5h");
+  const weeklyWin = topWindow("weekly");
+  const session = sessionWin?.usedPercent ?? null;
+  const weekly = weeklyWin?.usedPercent ?? null;
+  const resetAt = sessionWin?.resetsAt ?? weeklyWin?.resetsAt ?? null;
+  const suffix = resetAt ? resetSuffix(resetAt, report.nowSeconds) : null;
   return {
     state: { session, weekly, layout: "session-and-weekly" },
     tooltip: summary?.available
-      ? `Antigravity · most used quota · 5h ${fmt(session)} · weekly ${fmt(weekly)}`
+      ? `Antigravity · most used quota · 5h ${fmt(session)} · weekly ${fmt(weekly)}` +
+        (suffix ? ` · ${suffix}` : "")
       : `Antigravity — ${summary?.message ?? "run agy and sign in to view quota"}`,
   };
 }

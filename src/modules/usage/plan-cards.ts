@@ -98,7 +98,9 @@ function authoritativeWindowRow(
 }
 
 export function authoritativeResetText(window: AuthoritativeWindow, now: number): string {
-  if (!window.resetsAt) return "Resets: unknown";
+  if (!window.resetsAt) {
+    return window.usedPercent <= 0 ? "Window not started" : "Resets: unknown";
+  }
   const remaining = window.resetsAt - now;
   if (remaining <= 0) return "Resets any moment now";
   return `Resets in ${formatDuration(remaining)}`;
@@ -288,7 +290,7 @@ export function antigravityCountdownRole(index: number): string {
 }
 
 function antigravityTierLabel(summary: AntigravitySummary | null): string {
-  if (!summary?.tier) return summary?.available === false ? "unavailable" : "unknown";
+  if (!summary?.tier) return summary?.available ? "agy usage" : "unavailable";
   return summary.tier.replace(/^Google AI\s*/i, "") || summary.tier;
 }
 
