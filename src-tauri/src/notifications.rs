@@ -48,6 +48,10 @@ fn hook_kind(value: &Value) -> Option<&'static str> {
         "Stop" => {
             if value.get("terminationReason").and_then(Value::as_str) == Some("USER_CANCELED") {
                 Some("ended")
+            } else if is_antigravity_event(value)
+                && value.get("fullyIdle").and_then(Value::as_bool) == Some(false)
+            {
+                None
             } else {
                 Some("finished")
             }

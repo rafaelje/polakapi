@@ -134,8 +134,10 @@ fn user_home_dir() -> Result<std::path::PathBuf, String> {
 }
 
 fn read_settings(path: &Path) -> Result<serde_json::Value, String> {
-    let Ok(content) = std::fs::read_to_string(path) else {
-        return Ok(serde_json::json!({}));
+    let content = match std::fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(serde_json::json!({})),
+        Err(e) => return Err(format!("read {}: {e}", path.display())),
     };
     if content.trim().is_empty() {
         return Ok(serde_json::json!({}));

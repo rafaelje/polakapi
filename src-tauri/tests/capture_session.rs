@@ -140,21 +140,33 @@ fn antigravity_capture_emits_json_and_queues_notification_events() {
     assert!(stderr.is_empty(), "{stderr}");
     assert_eq!(serde_json::from_str::<Value>(&stdout).unwrap(), json!({}));
 
-    let (stdout, stderr) = capture_raw(
-        Some(&db_path),
-        Some("pty-agy"),
-        json!({
-            "hookEventName": "Stop",
-            "conversationId": "conv-1",
-            "terminationReason": "NO_TOOL_CALL",
-            "transcriptPath": cli_transcript,
-        }),
-    );
-    assert!(stderr.is_empty(), "{stderr}");
-    assert_eq!(
-        serde_json::from_str::<Value>(&stdout).unwrap(),
-        json!({ "decision": "allow" })
-    );
+    for fully_idle in [false, true] {
+        let (stdout, stderr) = capture_raw(
+            Some(&db_path),
+            Some("pty-agy"),
+            json!({
+                "hookEventName": "Stop",
+                "conversationId": "conv-1",
+                "terminationReason": "NO_TOOL_CALL",
+                "fullyIdle": fully_idle,
+                "transcriptPath": cli_transcript,
+            }),
+        );
+        assert!(stderr.is_empty(), "{stderr}");
+        assert_eq!(
+            serde_json::from_str::<Value>(&stdout).unwrap(),
+            json!({ "decision": "allow" })
+        );
+        let finished: i64 = rusqlite::Connection::open(&db_path)
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM notification_events WHERE kind = 'finished'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(finished, i64::from(fully_idle));
+    }
 
     let (stdout, stderr) = capture_raw(
         Some(&db_path),
@@ -163,6 +175,7 @@ fn antigravity_capture_emits_json_and_queues_notification_events() {
             "hookEventName": "Stop",
             "conversationId": "conv-1",
             "terminationReason": "USER_CANCELED",
+            "fullyIdle": false,
             "transcriptPath": cli_transcript,
         }),
     );
