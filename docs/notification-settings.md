@@ -17,7 +17,7 @@ Each app instance runs at most one notification command at a time. An overlappin
 
 Use **Enable agent hooks** once and restart existing Claude, Codex, and Antigravity sessions. It installs or updates polakapi-managed hooks while preserving user hooks. Claude supports permission, waiting, completion, and subagent tracking; Codex and Antigravity use completion hook integration. Agents without compatible hooks still have terminal-bell notifications.
 
-If a hook settings file cannot be read, installation reports an error and leaves that file untouched. An Antigravity stop that reports background work still running does not trigger an **Agent Finished** notification.
+If a hook settings file cannot be read, installation reports an error and leaves that file untouched. At startup, polakapi still refreshes the other CLIs' enabled hooks and reports which files failed. An Antigravity stop that reports background work still running does not trigger an **Agent Finished** notification.
 
 Preferences are saved in `notifications.json` in the app configuration directory and propagate to the running main window. Hook events use a bounded, transient SQLite queue; they do not save assistant response content. Old queued events expire after 30 seconds. Idle detection covers events observed by polakapi, not arbitrary external processes or future scheduled tasks.
 

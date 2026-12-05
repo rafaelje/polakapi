@@ -48,19 +48,37 @@ pub fn refresh_installed_hooks() -> Result<(), String> {
 }
 
 fn refresh_installed_hooks_at_home(bin: &str, home: &Path) -> Result<(), String> {
+    let mut errors = Vec::new();
     for (cli, file) in [
         ("claude", home.join(".claude").join("settings.json")),
         ("codex", home.join(".codex").join("hooks.json")),
+        ("agy", antigravity::hooks_path(home)),
     ] {
-        if file.is_file() && has_marker(&read_settings(&file)?) {
-            install_hooks_at_home(cli, bin, home)?;
+        if file.metadata().is_ok_and(|meta| !meta.is_file()) {
+            continue;
+        }
+        let settings = match read_settings(&file) {
+            Ok(settings) => settings,
+            Err(error) => {
+                errors.push(error);
+                continue;
+            }
+        };
+        let installed = match cli {
+            "agy" => antigravity::has_marker(&settings),
+            _ => has_marker(&settings),
+        };
+        if installed {
+            if let Err(error) = install_hooks_at_home(cli, bin, home) {
+                errors.push(format!("{cli}: {error}"));
+            }
         }
     }
-    let agy = antigravity::hooks_path(home);
-    if agy.is_file() && antigravity::has_marker(&read_settings(&agy)?) {
-        install_hooks_at_home("agy", bin, home)?;
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("; "))
     }
-    Ok(())
 }
 
 fn install_hooks(cli: &str, bin: &str) -> Result<InstallHooksResult, String> {
@@ -373,6 +391,42 @@ mod tests {
             .find(|g| g["hooks"][0]["command"] == "\"/new/polakapi\" capture")
             .unwrap();
         assert_eq!(group["matcher"], "startup|resume|clear");
+    }
+
+    #[test]
+    fn refresh_reports_unreadable_settings_after_updating_other_clis() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let claude = home.join(".claude").join("settings.json");
+        let codex = home.join(".codex").join("hooks.json");
+        let agy = antigravity::hooks_path(home);
+        for cli in ["claude", "codex", "agy"] {
+            install_hooks_at_home(cli, "/old/polakapi", home).unwrap();
+        }
+        std::fs::write(&claude, [0xff]).unwrap();
+
+        let error = refresh_installed_hooks_at_home("/new/polakapi", home).unwrap_err();
+        assert!(error.contains(&format!("read {}:", claude.display())));
+        assert_eq!(std::fs::read(&claude).unwrap(), [0xff]);
+        assert_eq!(
+            read_settings(&codex).unwrap()["hooks"]["Stop"][0]["hooks"][0]["command"],
+            "\"/new/polakapi\" capture"
+        );
+        assert_eq!(
+            read_settings(&agy).unwrap()["polakapi-managed"]["Stop"][0]["command"],
+            "\"/new/polakapi\" capture"
+        );
+
+        std::fs::write(&codex, [0xfe]).unwrap();
+        let error = refresh_installed_hooks_at_home("/latest/polakapi", home).unwrap_err();
+        for path in [&claude, &codex] {
+            assert!(error.contains(&format!("read {}:", path.display())));
+        }
+        assert_eq!(std::fs::read(&codex).unwrap(), [0xfe]);
+        assert_eq!(
+            read_settings(&agy).unwrap()["polakapi-managed"]["Stop"][0]["command"],
+            "\"/latest/polakapi\" capture"
+        );
     }
 
     #[test]
