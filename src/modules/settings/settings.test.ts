@@ -31,7 +31,7 @@ vi.mock("@tauri-apps/api/event", () => ({ emit: vi.fn(), listen: vi.fn() }));
 
 import { loadPreferences, savePreferences } from "./preferences";
 import { deliverNotification, runNotificationCommand } from "./notifications";
-import { InvokeError } from "../../shared/tauri/invoke";
+import { invoke, InvokeError } from "../../shared/tauri/invoke";
 
 const input = () =>
   document.querySelector<HTMLInputElement>('[aria-label="Notification Command"]')!;
@@ -112,6 +112,20 @@ describe("notification command settings", () => {
         "Notification sound preview",
         expect.objectContaining({ command: "" }),
       ),
+    );
+  });
+  it("enables agent hooks for Claude, Codex, and Antigravity", async () => {
+    const enableButton = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent === "Enable agent hooks",
+    )!;
+    enableButton.click();
+    await vi.waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("prompt_install_hooks", { cli: "claude" });
+      expect(invoke).toHaveBeenCalledWith("prompt_install_hooks", { cli: "codex" });
+      expect(invoke).toHaveBeenCalledWith("prompt_install_hooks", { cli: "agy" });
+    });
+    await vi.waitFor(() =>
+      expect(document.querySelector(".settings-status")?.textContent).toContain("Antigravity"),
     );
   });
 });

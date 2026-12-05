@@ -3,6 +3,8 @@ use std::path::Path;
 
 use crate::platform_command;
 
+mod antigravity;
+
 const POLAKAPI_HOOK_MARKER: &str = "polakapi-managed";
 
 #[derive(Debug, Clone, Serialize)]
@@ -27,6 +29,7 @@ pub fn install_hooks_for_cli(cli: &str) -> Result<InstallHooksResult, String> {
     match cli.to_ascii_lowercase().as_str() {
         "claude" => install_hooks("claude", &bin),
         "codex" => install_hooks("codex", &bin),
+        "agy" | "antigravity" => install_hooks("agy", &bin),
         other => Err(format!("unsupported cli: {other}")),
     }
 }
@@ -53,6 +56,10 @@ fn refresh_installed_hooks_at_home(bin: &str, home: &Path) -> Result<(), String>
             install_hooks_at_home(cli, bin, home)?;
         }
     }
+    let agy = antigravity::hooks_path(home);
+    if agy.is_file() && antigravity::has_marker(&read_settings(&agy)?) {
+        install_hooks_at_home("agy", bin, home)?;
+    }
     Ok(())
 }
 
@@ -63,6 +70,9 @@ fn install_hooks(cli: &str, bin: &str) -> Result<InstallHooksResult, String> {
 
 fn install_hooks_at_home(cli: &str, bin: &str, home: &Path) -> Result<InstallHooksResult, String> {
     let _guard = crate::ctx::install::SETTINGS_SYNC.lock();
+    if cli == "agy" {
+        return antigravity::install_at_home(bin, home);
+    }
     let (directory, file) = match cli {
         "claude" => (".claude", "settings.json"),
         "codex" => (".codex", "hooks.json"),
