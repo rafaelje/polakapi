@@ -8,7 +8,8 @@ fn install_hooks_preserves_files_that_cannot_be_read_as_text() {
         ("codex", ".codex/hooks.json"),
     ] {
         let home = tempfile::tempdir().unwrap();
-        let path = home.path().join(filename);
+        let mut path = home.path().to_path_buf();
+        path.extend(filename.split('/'));
         let install = || {
             Command::new(env!("CARGO_BIN_EXE_polakapi"))
                 .args(["install-hooks", cli])
@@ -26,7 +27,8 @@ fn install_hooks_preserves_files_that_cannot_be_read_as_text() {
         let output = install();
         assert_eq!(output.status.code(), Some(1), "{cli}");
         assert!(output.stdout.is_empty());
-        assert!(String::from_utf8_lossy(&output.stderr).contains(path.to_str().unwrap()));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(path.to_str().unwrap()), "{cli}: {stderr}");
         assert_eq!(fs::read(&path).unwrap(), original);
 
         fs::remove_file(&path).unwrap();
