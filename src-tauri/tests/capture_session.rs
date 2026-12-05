@@ -68,130 +68,153 @@ fn session_end_capture_closes_only_its_terminal_session() {
     assert!(log.contains("event=session-end"));
 }
 
+fn capture_raw(db_path: Option<&Path>, pty_id: Option<&str>, event: Value) -> (String, String) {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_polakapi"));
+    cmd.arg("capture")
+        .env_remove("POLAKAPI_CLI")
+        .env_remove("POLAKAPI_DB_PATH")
+        .env_remove("POLAKAPI_PTY_ID")
+        .env_remove("POLAKAPI_LOG_PATH")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(db_path) = db_path {
+        cmd.env("POLAKAPI_DB_PATH", db_path)
+            .env("POLAKAPI_LOG_PATH", db_path.with_extension("log"));
+    }
+    if let Some(pty_id) = pty_id {
+        cmd.env("POLAKAPI_PTY_ID", pty_id);
+    }
+    let mut child = cmd.spawn().unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(event.to_string().as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    (
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
 #[test]
-fn antigravity_capture_records_cli_sessions_and_queues_notifications_with_json_replies() {
+fn antigravity_capture_emits_json_and_queues_notification_events() {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("polakapi.db");
-    let transcript = dir
+    let cli_transcript = dir
         .path()
         .join(".gemini/antigravity-cli/brain/conv-1/transcript.jsonl");
-    let send = |event: Value, with_pty: bool| -> Value {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_polakapi"));
-        cmd.arg("capture").current_dir(dir.path());
-        if with_pty {
-            cmd.env("POLAKAPI_DB_PATH", &db_path)
-                .env("POLAKAPI_LOG_PATH", db_path.with_extension("log"))
-                .env("POLAKAPI_PTY_ID", "agy-pty")
-                .env_remove("POLAKAPI_CLI");
-        } else {
-            cmd.env_remove("POLAKAPI_DB_PATH")
-                .env_remove("POLAKAPI_PTY_ID")
-                .env_remove("POLAKAPI_CLI");
-        }
-        let mut child = cmd
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
-        assert!(output.status.success());
-        assert!(
-            output.stderr.is_empty(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        serde_json::from_slice(&output.stdout).unwrap()
-    };
+    let ide_transcript = dir
+        .path()
+        .join(".gemini/antigravity-ide/brain/conv-2/transcript.jsonl");
 
-    assert_eq!(
-        send(
-            json!({ "hookEventName": "Stop", "terminationReason": "NO_TOOL_CALL" }),
-            false
-        ),
-        json!({ "decision": "allow" })
+    let (stdout, stderr) = capture_raw(
+        Some(&db_path),
+        Some("pty-agy"),
+        json!({
+            "hookEventName": "SessionStart",
+            "conversationId": "conv-1",
+            "cwd": dir.path(),
+            "transcriptPath": cli_transcript,
+        }),
     );
-    assert!(!db_path.exists());
-
+    assert!(stderr.is_empty(), "{stderr}");
+    assert_eq!(serde_json::from_str::<Value>(&stdout).unwrap(), json!({}));
     assert_eq!(
-        send(
-            json!({
-                "hookEventName": "SessionStart",
-                "conversationId": "conv-1",
-                "transcriptPath": transcript,
-                "cwd": dir.path(),
-            }),
-            true
-        ),
-        json!({})
-    );
-    assert_eq!(
-        polakapi_lib::db::agent_session::current(&db_path, "agy-pty").as_deref(),
+        polakapi_lib::db::agent_session::current(&db_path, "pty-agy").as_deref(),
         Some("conv-1")
     );
 
-    assert_eq!(
-        send(
-            json!({
-                "hookEventName": "PreInvocation",
-                "conversationId": "conv-resumed-in-shell",
-                "workspacePaths": [dir.path()],
-                "transcriptPath": transcript,
-            }),
-            true
-        ),
-        json!({})
+    let (stdout, stderr) = capture_raw(
+        Some(&db_path),
+        Some("pty-agy"),
+        json!({
+            "hookEventName": "PreInvocation",
+            "conversationId": "conv-1",
+            "transcriptPath": cli_transcript,
+        }),
     );
-    assert_eq!(
-        Db::open(&db_path)
+    assert!(stderr.is_empty(), "{stderr}");
+    assert_eq!(serde_json::from_str::<Value>(&stdout).unwrap(), json!({}));
+
+    for fully_idle in [false, true] {
+        let (stdout, stderr) = capture_raw(
+            Some(&db_path),
+            Some("pty-agy"),
+            json!({
+                "hookEventName": "Stop",
+                "conversationId": "conv-1",
+                "terminationReason": "NO_TOOL_CALL",
+                "fullyIdle": fully_idle,
+                "transcriptPath": cli_transcript,
+            }),
+        );
+        assert!(stderr.is_empty(), "{stderr}");
+        assert_eq!(
+            serde_json::from_str::<Value>(&stdout).unwrap(),
+            json!({ "decision": "allow" })
+        );
+        let finished: i64 = rusqlite::Connection::open(&db_path)
             .unwrap()
-            .agent_for_pty("agy-pty")
-            .unwrap(),
-        Some((
-            "agy".to_string(),
-            Some(dir.path().to_string_lossy().into_owned())
-        ))
+            .query_row(
+                "SELECT COUNT(*) FROM notification_events WHERE kind = 'finished'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(finished, i64::from(fully_idle));
+    }
+
+    let (stdout, stderr) = capture_raw(
+        Some(&db_path),
+        Some("pty-agy"),
+        json!({
+            "hookEventName": "Stop",
+            "conversationId": "conv-1",
+            "terminationReason": "USER_CANCELED",
+            "fullyIdle": false,
+            "transcriptPath": cli_transcript,
+        }),
     );
+    assert!(stderr.is_empty(), "{stderr}");
     assert_eq!(
-        send(
-            json!({
-                "hookEventName": "Stop",
-                "conversationId": "conv-1",
-                "transcriptPath": transcript,
-                "terminationReason": "NO_TOOL_CALL",
-            }),
-            true
-        ),
+        serde_json::from_str::<Value>(&stdout).unwrap(),
         json!({ "decision": "allow" })
     );
+
+    // Non-CLI Antigravity surfaces and runs outside polakapi emit valid JSON with no side effects.
+    let (stdout, stderr) = capture_raw(
+        Some(&db_path),
+        Some("pty-agy"),
+        json!({
+            "hookEventName": "Stop",
+            "conversationId": "conv-2",
+            "terminationReason": "NO_TOOL_CALL",
+            "transcriptPath": ide_transcript,
+        }),
+    );
+    assert!(stderr.is_empty(), "{stderr}");
     assert_eq!(
-        send(
-            json!({
-                "hookEventName": "Stop",
-                "conversationId": "ide-conv",
-                "transcriptPath": dir.path().join(".gemini/antigravity-ide/brain/ide-conv/transcript.jsonl"),
-                "terminationReason": "NO_TOOL_CALL",
-            }),
-            true
-        ),
+        serde_json::from_str::<Value>(&stdout).unwrap(),
         json!({ "decision": "allow" })
     );
+
+    let (stdout, stderr) = capture_raw(
+        None,
+        None,
+        json!({
+            "hookEventName": "Stop",
+            "conversationId": "conv-3",
+            "terminationReason": "NO_TOOL_CALL",
+            "transcriptPath": cli_transcript,
+        }),
+    );
+    assert!(stderr.is_empty(), "{stderr}");
     assert_eq!(
-        send(
-            json!({
-                "hookEventName": "Stop",
-                "conversationId": "conv-1",
-                "transcriptPath": transcript,
-                "terminationReason": "USER_CANCELED",
-            }),
-            true
-        ),
+        serde_json::from_str::<Value>(&stdout).unwrap(),
         json!({ "decision": "allow" })
     );
 
@@ -202,14 +225,26 @@ fn antigravity_capture_records_cli_sessions_and_queues_notifications_with_json_r
     let rows: Vec<(String, String, String)> = stmt
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
         .unwrap()
-        .collect::<Result<_, _>>()
+        .collect::<Result<Vec<_>, _>>()
         .unwrap();
     assert_eq!(
         rows,
         vec![
-            ("agy-pty".into(), "started".into(), "agy".into()),
-            ("agy-pty".into(), "finished".into(), "agy".into()),
-            ("agy-pty".into(), "ended".into(), "agy".into()),
+            (
+                "pty-agy".to_string(),
+                "started".to_string(),
+                "agy".to_string()
+            ),
+            (
+                "pty-agy".to_string(),
+                "finished".to_string(),
+                "agy".to_string()
+            ),
+            (
+                "pty-agy".to_string(),
+                "ended".to_string(),
+                "agy".to_string()
+            ),
         ]
     );
 }

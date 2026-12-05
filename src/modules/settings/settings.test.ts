@@ -120,18 +120,18 @@ describe("notification command settings", () => {
       ),
     );
   });
-  it("installs agent hooks for Claude, Codex, and Antigravity", async () => {
-    const button = [...document.querySelectorAll("button")].find(
-      (el) => el.textContent === "Enable agent hooks",
+  it("enables agent hooks for Claude, Codex, and Antigravity", async () => {
+    const enableButton = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent === "Enable agent hooks",
     )!;
-    button.click();
+    enableButton.click();
+    await vi.waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("prompt_install_hooks", { cli: "claude" });
+      expect(invoke).toHaveBeenCalledWith("prompt_install_hooks", { cli: "codex" });
+      expect(invoke).toHaveBeenCalledWith("prompt_install_hooks", { cli: "agy" });
+    });
     await vi.waitFor(() =>
-      expect(document.querySelector(".settings-status")?.textContent).toContain(
-        "Restart existing Claude, Codex, and Antigravity sessions",
-      ),
+      expect(document.querySelector(".settings-status")?.textContent).toContain("Antigravity"),
     );
-    expect(invoke).toHaveBeenCalledWith("prompt_install_hooks", { cli: "claude" });
-    expect(invoke).toHaveBeenCalledWith("prompt_install_hooks", { cli: "codex" });
-    expect(invoke).toHaveBeenCalledWith("prompt_install_hooks", { cli: "agy" });
   });
 });

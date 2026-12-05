@@ -28,29 +28,30 @@ fn connection(path: &Path) -> Result<Connection, String> {
     Ok(conn)
 }
 
-pub(crate) fn is_non_cli_antigravity_surface(value: &Value) -> bool {
+fn hook_event_name(value: &Value) -> Option<&str> {
+    value
+        .get("hook_event_name")
+        .or_else(|| value.get("hookEventName"))
+        .and_then(Value::as_str)
+}
+
+fn is_antigravity_event(value: &Value) -> bool {
     value.get("hookEventName").is_some()
-        && value
-            .get("transcriptPath")
-            .and_then(Value::as_str)
-            .is_some_and(|path| {
-                !path
-                    .replace('\\', "/")
-                    .split('/')
-                    .any(|part| part == "antigravity-cli")
-            })
 }
 
 fn hook_kind(value: &Value) -> Option<&'static str> {
-    let name = value
-        .get("hook_event_name")
-        .or_else(|| value.get("hookEventName"))?
-        .as_str()?;
-    match name {
+    if is_antigravity_event(value) && !crate::ctx::hook::is_antigravity_cli_surface(value) {
+        return None;
+    }
+    match hook_event_name(value)? {
         "UserPromptSubmit" | "PreInvocation" | "PostToolUse" | "SubagentStart" => Some("started"),
         "Stop" => {
             if value.get("terminationReason").and_then(Value::as_str) == Some("USER_CANCELED") {
                 Some("ended")
+            } else if is_antigravity_event(value)
+                && value.get("fullyIdle").and_then(Value::as_bool) == Some(false)
+            {
+                None
             } else {
                 Some("finished")
             }
@@ -69,10 +70,7 @@ fn hook_scope(pty_id: &str, value: &Value) -> Option<String> {
     if let Some(agent_id) = value.get("agent_id").and_then(Value::as_str) {
         Some(format!("{pty_id}:subagent:{agent_id}"))
     } else if matches!(
-        value
-            .get("hook_event_name")
-            .or_else(|| value.get("hookEventName"))
-            .and_then(Value::as_str),
+        hook_event_name(value),
         Some("SubagentStart" | "SubagentStop")
     ) {
         None
@@ -82,9 +80,6 @@ fn hook_scope(pty_id: &str, value: &Value) -> Option<String> {
 }
 
 pub fn capture_hook(path: &Path, value: &Value) -> Result<(), String> {
-    if is_non_cli_antigravity_surface(value) {
-        return Ok(());
-    }
     let Some(kind) = hook_kind(value) else {
         return Ok(());
     };
@@ -97,17 +92,11 @@ pub fn capture_hook(path: &Path, value: &Value) -> Result<(), String> {
     let Some(pty_id) = hook_scope(&pty_id, value) else {
         return Ok(());
     };
-    let cli = std::env::var("POLAKAPI_CLI")
-        .ok()
-        .filter(|cli| !cli.is_empty())
-        .unwrap_or_else(|| {
-            let inferred = crate::ctx::hook::infer_cli(value);
-            if inferred == "antigravity" {
-                "agy".to_string()
-            } else {
-                inferred.to_string()
-            }
-        });
+    let cli = match std::env::var("POLAKAPI_CLI") {
+        Ok(cli) if !cli.is_empty() => cli,
+        _ if is_antigravity_event(value) => "agy".into(),
+        _ => "Agent".into(),
+    };
     let conn = connection(path)?;
     conn.execute(
         "INSERT INTO notification_events (pty_id, kind, cli) VALUES (?1, ?2, ?3)",
@@ -429,30 +418,47 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn classifies_antigravity_cli_hook_events_and_ignores_other_surfaces() {
+        let cli_path = "/Users/me/.gemini/antigravity-cli/brain/conv-1/transcript.jsonl";
         assert_eq!(
-            hook_kind(&json!({"hookEventName":"PreInvocation"})),
+            hook_kind(&json!({"hookEventName":"PreInvocation", "transcriptPath": cli_path})),
             Some("started")
         );
         assert_eq!(
-            hook_kind(&json!({"hookEventName":"PostToolUse"})),
+            hook_kind(&json!({"hookEventName":"PostToolUse", "transcriptPath": cli_path})),
             Some("started")
         );
         assert_eq!(
-            hook_kind(&json!({"hookEventName":"Stop", "terminationReason":"NO_TOOL_CALL"})),
+            hook_kind(&json!({
+                "hookEventName":"Stop",
+                "terminationReason":"NO_TOOL_CALL",
+                "transcriptPath": cli_path
+            })),
             Some("finished")
         );
         assert_eq!(
-            hook_kind(&json!({"hookEventName":"Stop", "terminationReason":"USER_CANCELED"})),
+            hook_kind(&json!({
+                "hookEventName":"Stop",
+                "terminationReason":"USER_CANCELED",
+                "transcriptPath": cli_path
+            })),
             Some("ended")
         );
-        assert!(!is_non_cli_antigravity_surface(&json!({
-            "hookEventName": "Stop",
-            "transcriptPath": "/home/u/.gemini/antigravity-cli/brain/c/transcript.jsonl",
-        })));
-        assert!(is_non_cli_antigravity_surface(&json!({
-            "hookEventName": "Stop",
-            "transcriptPath": "/home/u/.gemini/antigravity-ide/brain/c/transcript.jsonl",
-        })));
+        assert_eq!(
+            hook_kind(&json!({"hookEventName":"SessionStart", "transcriptPath": cli_path})),
+            None
+        );
+        assert_eq!(
+            hook_kind(&json!({
+                "hookEventName":"Stop",
+                "terminationReason":"NO_TOOL_CALL",
+                "transcriptPath": "/Users/me/.gemini/antigravity-ide/brain/conv-1/transcript.jsonl"
+            })),
+            None
+        );
     }
 }
 

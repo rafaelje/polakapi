@@ -408,22 +408,22 @@ fn caller_cli(event: &Value) -> String {
     }
 }
 
+pub fn is_antigravity_cli_surface(event: &Value) -> bool {
+    match event.get("transcriptPath").and_then(Value::as_str) {
+        Some(path) if !path.is_empty() => path
+            .replace('\\', "/")
+            .split('/')
+            .any(|part| part == "antigravity-cli"),
+        _ => true,
+    }
+}
+
 pub fn infer_cli(event: &Value) -> &'static str {
     if event.get("hookEventName").is_some() {
-        let non_cli = event
-            .get("transcriptPath")
-            .and_then(Value::as_str)
-            .filter(|path| !path.is_empty())
-            .is_some_and(|path| {
-                !path
-                    .replace('\\', "/")
-                    .split('/')
-                    .any(|part| part == "antigravity-cli")
-            });
-        return if non_cli {
-            "antigravity"
+        return if is_antigravity_cli_surface(event) {
+            "agy"
         } else {
-            Target::Antigravity.binary()
+            "antigravity"
         };
     }
     let camel_case = event

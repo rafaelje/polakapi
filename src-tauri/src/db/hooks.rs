@@ -3,6 +3,8 @@ use std::path::Path;
 
 use crate::platform_command;
 
+mod antigravity;
+
 const POLAKAPI_HOOK_MARKER: &str = "polakapi-managed";
 
 #[derive(Debug, Clone, Serialize)]
@@ -27,7 +29,7 @@ pub fn install_hooks_for_cli(cli: &str) -> Result<InstallHooksResult, String> {
     match cli.to_ascii_lowercase().as_str() {
         "claude" => install_hooks("claude", &bin),
         "codex" => install_hooks("codex", &bin),
-        "agy" => install_hooks("agy", &bin),
+        "agy" | "antigravity" => install_hooks("agy", &bin),
         other => Err(format!("unsupported cli: {other}")),
     }
 }
@@ -46,19 +48,37 @@ pub fn refresh_installed_hooks() -> Result<(), String> {
 }
 
 fn refresh_installed_hooks_at_home(bin: &str, home: &Path) -> Result<(), String> {
+    let mut errors = Vec::new();
     for (cli, file) in [
         ("claude", home.join(".claude").join("settings.json")),
         ("codex", home.join(".codex").join("hooks.json")),
-        (
-            "agy",
-            home.join(".gemini").join("config").join("hooks.json"),
-        ),
+        ("agy", antigravity::hooks_path(home)),
     ] {
-        if file.is_file() && has_marker_for(cli, &read_settings(&file)?) {
-            install_hooks_at_home(cli, bin, home)?;
+        if file.metadata().is_ok_and(|meta| !meta.is_file()) {
+            continue;
+        }
+        let settings = match read_settings(&file) {
+            Ok(settings) => settings,
+            Err(error) => {
+                errors.push(error);
+                continue;
+            }
+        };
+        let installed = match cli {
+            "agy" => antigravity::has_marker(&settings),
+            _ => has_marker(&settings),
+        };
+        if installed {
+            if let Err(error) = install_hooks_at_home(cli, bin, home) {
+                errors.push(format!("{cli}: {error}"));
+            }
         }
     }
-    Ok(())
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("; "))
+    }
 }
 
 fn install_hooks(cli: &str, bin: &str) -> Result<InstallHooksResult, String> {
@@ -69,7 +89,7 @@ fn install_hooks(cli: &str, bin: &str) -> Result<InstallHooksResult, String> {
 fn install_hooks_at_home(cli: &str, bin: &str, home: &Path) -> Result<InstallHooksResult, String> {
     let _guard = crate::ctx::install::SETTINGS_SYNC.lock();
     if cli == "agy" {
-        return install_agy_hooks_at_home(bin, home);
+        return antigravity::install_at_home(bin, home);
     }
     let (directory, file) = match cli {
         "claude" => (".claude", "settings.json"),
@@ -132,8 +152,10 @@ fn user_home_dir() -> Result<std::path::PathBuf, String> {
 }
 
 fn read_settings(path: &Path) -> Result<serde_json::Value, String> {
-    let Ok(content) = std::fs::read_to_string(path) else {
-        return Ok(serde_json::json!({}));
+    let content = match std::fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(serde_json::json!({})),
+        Err(e) => return Err(format!("read {}: {e}", path.display())),
     };
     if content.trim().is_empty() {
         return Ok(serde_json::json!({}));
@@ -167,14 +189,6 @@ fn desired_hooks(bin: &str) -> serde_json::Value {
     })
 }
 
-fn has_marker_for(cli: &str, root: &serde_json::Value) -> bool {
-    if cli == "agy" {
-        has_agy_marker(root)
-    } else {
-        has_marker(root)
-    }
-}
-
 fn has_marker(root: &serde_json::Value) -> bool {
     root.get("hooks")
         .and_then(serde_json::Value::as_object)
@@ -186,125 +200,6 @@ fn has_marker(root: &serde_json::Value) -> bool {
         .filter_map(serde_json::Value::as_array)
         .flatten()
         .any(is_marker)
-}
-
-const AGY_NOTIFICATIONS_GROUP: &str = "polakapi-notifications";
-
-fn has_agy_marker(root: &serde_json::Value) -> bool {
-    root.as_object()
-        .into_iter()
-        .flat_map(|groups| groups.values())
-        .filter_map(serde_json::Value::as_object)
-        .flat_map(|events| events.iter())
-        .any(|(event, entries)| {
-            entries.as_array().is_some_and(|list| {
-                if matches!(event.as_str(), "PreToolUse" | "PostToolUse") {
-                    list.iter()
-                        .filter_map(|entry| entry.get("hooks"))
-                        .filter_map(serde_json::Value::as_array)
-                        .flatten()
-                        .any(is_marker)
-                } else {
-                    list.iter().any(is_marker)
-                }
-            })
-        })
-}
-
-fn install_agy_hooks_at_home(bin: &str, home: &Path) -> Result<InstallHooksResult, String> {
-    let path = home.join(".gemini").join("config").join("hooks.json");
-    let mut root = read_settings(&path)?;
-    let already_installed = has_agy_marker(&root);
-    apply_agy_hooks(&mut root, bin)?;
-    let serialized = serde_json::to_string_pretty(&root)
-        .map_err(|e| format!("serialize {}: {e}", path.display()))?;
-    crate::ctx::install::write_atomically(&path, &format!("{serialized}\n"))?;
-    Ok(InstallHooksResult {
-        cli: "agy".to_string(),
-        ok: true,
-        message: format!(
-            "{} hooks in {}",
-            if already_installed {
-                "updated"
-            } else {
-                "installed"
-            },
-            path.display()
-        ),
-        already_installed,
-    })
-}
-
-fn apply_agy_hooks(root: &mut serde_json::Value, bin: &str) -> Result<(), String> {
-    let groups = root
-        .as_object_mut()
-        .ok_or_else(|| "Antigravity hooks root is not a JSON object".to_string())?;
-    groups.retain(|_, group| {
-        let Some(events) = group.as_object_mut() else {
-            return true;
-        };
-        let mut removed = false;
-        events.retain(|event, entries| {
-            let Some(list) = entries.as_array_mut() else {
-                return true;
-            };
-            let mut touched = false;
-            list.retain_mut(|entry| {
-                if matches!(event.as_str(), "PreToolUse" | "PostToolUse") {
-                    if let Some(handlers) = entry
-                        .get_mut("hooks")
-                        .and_then(serde_json::Value::as_array_mut)
-                    {
-                        let before = handlers.len();
-                        handlers.retain(|handler| !is_marker(handler));
-                        let changed = before != handlers.len();
-                        touched |= changed;
-                        return !changed || !handlers.is_empty();
-                    }
-                    true
-                } else if is_marker(entry) {
-                    touched = true;
-                    false
-                } else {
-                    true
-                }
-            });
-            removed |= touched;
-            !touched || !list.is_empty()
-        });
-        !removed || !events.is_empty()
-    });
-
-    let events = groups
-        .entry(AGY_NOTIFICATIONS_GROUP)
-        .or_insert_with(|| serde_json::json!({}))
-        .as_object_mut()
-        .ok_or_else(|| {
-            format!("Antigravity hook group {AGY_NOTIFICATIONS_GROUP} is not a JSON object")
-        })?;
-    let command = format!("\"{bin}\" capture");
-    let handler = serde_json::json!({
-        "type": "command",
-        "command": command,
-        "_polakapi": POLAKAPI_HOOK_MARKER,
-    });
-    for (event, entry) in [
-        ("SessionStart", handler.clone()),
-        ("PreInvocation", handler.clone()),
-        (
-            "PostToolUse",
-            serde_json::json!({ "matcher": "*", "hooks": [handler.clone()] }),
-        ),
-        ("Stop", handler),
-    ] {
-        events
-            .entry(event)
-            .or_insert_with(|| serde_json::json!([]))
-            .as_array_mut()
-            .ok_or_else(|| format!("Antigravity {event} hooks are not an array"))?
-            .push(entry);
-    }
-    Ok(())
 }
 
 fn merge_marker_groups(
@@ -499,65 +394,47 @@ mod tests {
     }
 
     #[test]
+    fn refresh_reports_unreadable_settings_after_updating_other_clis() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let claude = home.join(".claude").join("settings.json");
+        let codex = home.join(".codex").join("hooks.json");
+        let agy = antigravity::hooks_path(home);
+        for cli in ["claude", "codex", "agy"] {
+            install_hooks_at_home(cli, "/old/polakapi", home).unwrap();
+        }
+        std::fs::write(&claude, [0xff]).unwrap();
+
+        let error = refresh_installed_hooks_at_home("/new/polakapi", home).unwrap_err();
+        assert!(error.contains(&format!("read {}:", claude.display())));
+        assert_eq!(std::fs::read(&claude).unwrap(), [0xff]);
+        assert_eq!(
+            read_settings(&codex).unwrap()["hooks"]["Stop"][0]["hooks"][0]["command"],
+            "\"/new/polakapi\" capture"
+        );
+        assert_eq!(
+            read_settings(&agy).unwrap()["polakapi-managed"]["Stop"][0]["command"],
+            "\"/new/polakapi\" capture"
+        );
+
+        std::fs::write(&codex, [0xfe]).unwrap();
+        let error = refresh_installed_hooks_at_home("/latest/polakapi", home).unwrap_err();
+        for path in [&claude, &codex] {
+            assert!(error.contains(&format!("read {}:", path.display())));
+        }
+        assert_eq!(std::fs::read(&codex).unwrap(), [0xfe]);
+        assert_eq!(
+            read_settings(&agy).unwrap()["polakapi-managed"]["Stop"][0]["command"],
+            "\"/latest/polakapi\" capture"
+        );
+    }
+
+    #[test]
     fn refreshing_never_installs_hooks_the_user_did_not_enable() {
         let home = tempfile::tempdir().unwrap();
         refresh_installed_hooks_at_home("/new/polakapi", home.path()).unwrap();
         assert!(!home.path().join(".claude/settings.json").exists());
         assert!(!home.path().join(".codex/hooks.json").exists());
-        assert!(!home.path().join(".gemini/config/hooks.json").exists());
-    }
-
-    #[test]
-    fn antigravity_lifecycle_and_context_sync_preserve_each_other() {
-        let home = tempfile::tempdir().unwrap();
-        let config = crate::ctx::config::CtxConfig {
-            enabled: true,
-            clis: vec!["agy".into()],
-            ..Default::default()
-        };
-        let path = home.path().join(".gemini/config/hooks.json");
-        for lifecycle_first in [true, false] {
-            if path.exists() {
-                std::fs::remove_file(&path).unwrap();
-            }
-            if lifecycle_first {
-                install_hooks_at_home("agy", "/old/polakapi", home.path()).unwrap();
-            }
-            crate::ctx::install::sync_home(home.path(), "/opt/polakapi", &config).unwrap();
-            install_hooks_at_home("agy", "/new/polakapi", home.path()).unwrap();
-            refresh_installed_hooks_at_home("/new/polakapi", home.path()).unwrap();
-            let root = read_settings(&path).unwrap();
-            assert_eq!(
-                root["polakapi-context-mode"]["PreToolUse"][0]["hooks"][0]["_polakapi"],
-                "polakapi-context-mode"
-            );
-            assert_eq!(
-                root["polakapi-notifications"]["SessionStart"][0]["command"],
-                "\"/new/polakapi\" capture"
-            );
-            assert_eq!(
-                root["polakapi-notifications"]["PreInvocation"][0]["command"],
-                "\"/new/polakapi\" capture"
-            );
-            assert_eq!(
-                root["polakapi-notifications"]["PostToolUse"][0]["matcher"],
-                "*"
-            );
-            assert_eq!(
-                root["polakapi-notifications"]["Stop"][0]["command"],
-                "\"/new/polakapi\" capture"
-            );
-            crate::ctx::install::sync_home(home.path(), "/opt/polakapi", &config).unwrap();
-            crate::ctx::install::sync_home(home.path(), "/opt/polakapi", &Default::default())
-                .unwrap();
-            let root = read_settings(&path).unwrap();
-            assert!(root.get("polakapi-context-mode").is_none());
-            assert!(has_agy_marker(&root));
-            assert_eq!(
-                root["polakapi-notifications"]["Stop"][0]["command"],
-                "\"/new/polakapi\" capture"
-            );
-        }
     }
 
     #[test]

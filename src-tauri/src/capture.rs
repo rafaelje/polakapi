@@ -53,6 +53,21 @@ pub fn run() -> i32 {
     }
 }
 
+fn hook_event_name(v: &serde_json::Value) -> Option<&str> {
+    v.get("hook_event_name")
+        .or_else(|| v.get("hookEventName"))
+        .and_then(serde_json::Value::as_str)
+}
+
+fn antigravity_response(v: &serde_json::Value) -> Option<&'static str> {
+    let event = v.get("hookEventName")?.as_str()?;
+    Some(if event == "Stop" {
+        r#"{"decision":"allow"}"#
+    } else {
+        "{}"
+    })
+}
+
 fn try_run() -> Result<Option<CaptureEvent>, String> {
     let mut buf = String::new();
     std::io::stdin()
@@ -63,24 +78,29 @@ fn try_run() -> Result<Option<CaptureEvent>, String> {
     }
     let v: serde_json::Value =
         serde_json::from_str(&buf).map_err(|e| format!("parse json: {e}"))?;
-    let is_antigravity = v.get("hookEventName").is_some();
-    if is_antigravity {
-        print_antigravity_reply(&v);
-        if crate::notifications::is_non_cli_antigravity_surface(&v)
-            || std::env::var_os("POLAKAPI_DB_PATH").is_none()
-            || std::env::var_os("POLAKAPI_PTY_ID").is_none()
-        {
-            return Ok(None);
-        }
+    let is_antigravity = if let Some(reply) = antigravity_response(&v) {
+        println!("{reply}");
+        true
+    } else {
+        false
+    };
+    if is_antigravity && !crate::ctx::hook::is_antigravity_cli_surface(&v) {
+        return Ok(None);
     }
-    let db_path =
-        std::env::var("POLAKAPI_DB_PATH").map_err(|_| "POLAKAPI_DB_PATH not set".to_string())?;
-    let db_path = std::path::Path::new(&db_path);
-    if let Err(error) = crate::notifications::capture_hook(db_path, &v) {
+    let db_path = match std::env::var("POLAKAPI_DB_PATH") {
+        Ok(path) if !path.is_empty() => path,
+        _ if is_antigravity => return Ok(None),
+        _ => return Err("POLAKAPI_DB_PATH not set".to_string()),
+    };
+    if is_antigravity
+        && std::env::var("POLAKAPI_PTY_ID")
+            .map(|id| id.is_empty())
+            .unwrap_or(true)
+    {
+        return Ok(None);
+    }
+    if let Err(error) = crate::notifications::capture_hook(std::path::Path::new(&db_path), &v) {
         eprintln!("polakapi notification capture: {error}");
-    }
-    if is_antigravity && matches!(hook_event_name(&v), Some("PreInvocation")) {
-        record_antigravity_session_if_needed(db_path, &v);
     }
     if matches!(
         hook_event_name(&v),
@@ -113,7 +133,7 @@ fn try_run() -> Result<Option<CaptureEvent>, String> {
         // ctx-hook records the same start, so a locked database only costs a
         // log line here rather than failing a SessionStart that happened.
         if let Err(error) = crate::db::agent_session::record_start(
-            db_path,
+            std::path::Path::new(&db_path),
             pty_id,
             cli,
             cli_session_id,
@@ -123,7 +143,7 @@ fn try_run() -> Result<Option<CaptureEvent>, String> {
         }
     }
     if matches!(event, CaptureEvent::SessionEnd { .. }) {
-        let db = crate::db::Db::open(db_path)?;
+        let db = crate::db::Db::open(std::path::Path::new(&db_path))?;
         crate::db::apply_event(&db, &event)?;
     }
     Ok(Some(event))
@@ -323,52 +343,12 @@ fn chrono_like(secs: u64) -> (u64, u64, u64, u64, u64, u64) {
 ///
 /// `POLAKAPI_PTY_ID` is the bridge attribute to the polakapi terminal
 /// tab. `POLAKAPI_CLI` disambiguates `claude` | `codex` | `opencode`.
-fn hook_event_name(v: &serde_json::Value) -> Option<&str> {
-    v.get("hook_event_name")
-        .or_else(|| v.get("hookEventName"))
-        .and_then(serde_json::Value::as_str)
-}
-
-fn print_antigravity_reply(v: &serde_json::Value) {
-    if matches!(hook_event_name(v), Some("Stop" | "PreToolUse")) {
-        println!(r#"{{"decision":"allow"}}"#);
-    } else {
-        println!("{{}}");
-    }
-}
-
-fn record_antigravity_session_if_needed(db_path: &std::path::Path, v: &serde_json::Value) {
-    let (Ok(pty_id), Some(session)) = (
-        std::env::var("POLAKAPI_PTY_ID"),
-        v.get("conversationId").and_then(serde_json::Value::as_str),
-    ) else {
-        return;
-    };
-    if crate::db::agent_session::current(db_path, &pty_id).as_deref() == Some(session) {
-        return;
-    }
-    let cwd = v
-        .get("workspacePaths")
-        .and_then(serde_json::Value::as_array)
-        .and_then(|list| list.first())
-        .and_then(serde_json::Value::as_str)
-        .or_else(|| v.get("cwd").and_then(serde_json::Value::as_str));
-    let _ = crate::db::agent_session::record_start(db_path, &pty_id, "agy", session, cwd);
-}
-
 fn translate_cli_hook(v: &serde_json::Value) -> Result<CaptureEvent, String> {
     let pty_id =
         std::env::var("POLAKAPI_PTY_ID").map_err(|_| "POLAKAPI_PTY_ID not set".to_string())?;
     let cli = match std::env::var("POLAKAPI_CLI") {
         Ok(cli) if !cli.is_empty() => cli,
-        _ => {
-            let inferred = crate::ctx::hook::infer_cli(v);
-            if inferred == "antigravity" {
-                "agy".to_string()
-            } else {
-                inferred.to_string()
-            }
-        }
+        _ => crate::ctx::hook::infer_cli(v).to_string(),
     };
     let event = hook_event_name(v).ok_or_else(|| "missing hook_event_name".to_string())?;
     let cli_session_id = v
@@ -376,13 +356,7 @@ fn translate_cli_hook(v: &serde_json::Value) -> Result<CaptureEvent, String> {
         .or_else(|| v.get("conversationId"))
         .and_then(|s| s.as_str())
         .map(String::from);
-    let cwd = v
-        .get("workspacePaths")
-        .and_then(serde_json::Value::as_array)
-        .and_then(|list| list.first())
-        .and_then(serde_json::Value::as_str)
-        .or_else(|| v.get("cwd").and_then(|s| s.as_str()))
-        .map(String::from);
+    let cwd = v.get("cwd").and_then(|s| s.as_str()).map(String::from);
     match event {
         "SessionStart" => Ok(CaptureEvent::SessionStart {
             pty_id,
@@ -393,6 +367,7 @@ fn translate_cli_hook(v: &serde_json::Value) -> Result<CaptureEvent, String> {
         "UserPromptSubmit" => {
             let user_input = v
                 .get("prompt")
+                .or_else(|| v.get("lastUserInput"))
                 .and_then(|s| s.as_str())
                 .unwrap_or("")
                 .to_string();
