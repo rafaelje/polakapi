@@ -16,8 +16,8 @@ import {
   codexPlanCard,
   codexResetText,
   cursorPlanCard,
-  geminiCountdownRole,
-  geminiPlanCard,
+  antigravityCountdownRole,
+  antigravityPlanCard,
 } from "./plan-cards";
 import {
   sumTotals,
@@ -212,7 +212,7 @@ function renderReport(ctx: RenderContext, state: PanelState): void {
   }
   ctx.plans.append(codexPlanCard(report));
   ctx.plans.append(cursorPlanCard(report));
-  ctx.plans.append(geminiPlanCard(report));
+  ctx.plans.append(antigravityPlanCard(report));
   renderSummary(ctx.summary, report);
   ctx.trend.render(report);
   renderStatus(ctx.status, report);
@@ -242,11 +242,15 @@ function updateCountdowns(host: HTMLElement, report: UsageReport): void {
   if (codexSecondary && report.codexLimits?.secondary) {
     codexSecondary.textContent = codexResetText(report.codexLimits.secondary, now);
   }
-  report.geminiSummary?.models.forEach((model, index) => {
+  report.antigravitySummary?.windows.forEach((model, index) => {
     const el = host.querySelector<HTMLElement>(
-      `[data-role='${geminiCountdownRole(index)}-countdown']`,
+      `[data-role='${antigravityCountdownRole(index)}-countdown']`,
     );
-    if (el) el.textContent = authoritativeResetText(model, now);
+    if (el)
+      el.textContent = authoritativeResetText(
+        { usedPercent: model.usedPercent ?? 0, resetsAt: model.resetsAt },
+        now,
+      );
   });
   if (report.cursorSummary) {
     const pairs: [string, AuthoritativeWindow | null][] = [
@@ -287,8 +291,7 @@ function renderSummary(host: HTMLElement, report: UsageReport): void {
     const claude = sumLastDays(report.daily, window.days, (b) => b.claude, nowMs);
     const codex = sumLastDays(report.daily, window.days, (b) => b.codex, nowMs);
     const cursor = sumLastDays(report.daily, window.days, (b) => b.cursor, nowMs);
-    const gemini = sumLastDays(report.daily, window.days, (b) => b.gemini, nowMs);
-    host.append(summaryCard(window.label, claude, codex, cursor, gemini));
+    host.append(summaryCard(window.label, claude, codex, cursor));
   }
 }
 
@@ -297,7 +300,6 @@ function summaryCard(
   claude: TokenTotals,
   codex: TokenTotals,
   cursor: TokenTotals,
-  gemini: TokenTotals,
 ): HTMLElement {
   const card = document.createElement("div");
   card.className = "usage-card";
@@ -310,15 +312,11 @@ function summaryCard(
   card.append(providerRow("claude", claude));
   card.append(providerRow("codex", codex));
   card.append(providerRow("cursor", cursor));
-  card.append(providerRow("gemini", gemini));
 
   return card;
 }
 
-function providerRow(
-  provider: "claude" | "codex" | "cursor" | "gemini",
-  totals: TokenTotals,
-): HTMLElement {
+function providerRow(provider: "claude" | "codex" | "cursor", totals: TokenTotals): HTMLElement {
   const row = document.createElement("div");
   row.className = `usage-card-row usage-provider-${provider}`;
 
@@ -480,20 +478,13 @@ function segmented<T extends string | number>(
 function renderTable(host: HTMLElement, chartDays: readonly ChartDay[]): void {
   host.replaceChildren();
   const daily: DailyBucket[] = chartDays
-    .filter(
-      (d) =>
-        d.values.claude.total +
-          d.values.codex.total +
-          d.values.cursor.total +
-          d.values.gemini.total >
-        0,
-    )
+    .filter((d) => d.values.claude.total + d.values.codex.total + d.values.cursor.total > 0)
     .reverse()
     .map((d) => ({ date: d.date, ...d.values }));
   if (daily.length === 0) {
     const empty = document.createElement("div");
     empty.className = "usage-empty";
-    empty.textContent = "No usage data found for Claude, Codex, Cursor or Gemini.";
+    empty.textContent = "No usage data found for Claude, Codex, or Cursor.";
     host.append(empty);
     return;
   }
@@ -502,7 +493,7 @@ function renderTable(host: HTMLElement, chartDays: readonly ChartDay[]): void {
   table.className = "usage-daily";
   const thead = document.createElement("thead");
   const headRow = document.createElement("tr");
-  for (const label of ["Date", "Claude", "Codex", "Cursor", "Gemini", "Total"]) {
+  for (const label of ["Date", "Claude", "Codex", "Cursor", "Total"]) {
     const th = document.createElement("th");
     th.textContent = label;
     headRow.append(th);
@@ -519,12 +510,9 @@ function renderTable(host: HTMLElement, chartDays: readonly ChartDay[]): void {
     const claude = tokenCell(bucket.claude);
     const codex = tokenCell(bucket.codex);
     const cursor = tokenCell(bucket.cursor);
-    const gemini = tokenCell(bucket.gemini);
-    const total = tokenCell(
-      [bucket.codex, bucket.cursor, bucket.gemini].reduce(sumTotals, bucket.claude),
-    );
+    const total = tokenCell([bucket.codex, bucket.cursor].reduce(sumTotals, bucket.claude));
 
-    row.append(date, claude, codex, cursor, gemini, total);
+    row.append(date, claude, codex, cursor, total);
     tbody.append(row);
   }
   table.append(tbody);
@@ -542,7 +530,7 @@ function tokenCell(totals: TokenTotals): HTMLTableCellElement {
 function renderStatus(host: HTMLElement, report: UsageReport): void {
   const parts: string[] = [];
   if (report.daily.length === 0 && report.warnings.length === 0) {
-    parts.push("No usage data yet — run Claude Code, Codex CLI, Cursor or Gemini CLI first.");
+    parts.push("No usage data yet — run Claude Code, Codex CLI, or Cursor CLI first.");
   } else if (report.daily.length > 0) {
     parts.push(`${report.daily.length} day${report.daily.length === 1 ? "" : "s"} of history.`);
   }

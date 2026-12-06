@@ -217,8 +217,8 @@
   --menu-cli-color: var(--cli-cursor);
 }
 
-.project-toolbar-profile--gemini {
-  --menu-cli-color: var(--cli-gemini);
+.project-toolbar-profile--agy {
+  --menu-cli-color: var(--cli-agy);
 }
 
 @container (max-width: 760px) {

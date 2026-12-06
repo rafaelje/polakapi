@@ -161,6 +161,9 @@ fn enabled_plugins(home: &Path, cwd: Option<&Path>) -> Vec<(String, PathBuf)> {
 }
 
 fn list(agent: &str, home: &Path, cwd: Option<&Path>) -> Vec<SlashCommand> {
+    if agent == "agy" {
+        return Vec::new();
+    }
     let mut out = Vec::new();
     if agent == "codex" {
         commands(

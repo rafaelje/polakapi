@@ -18,12 +18,11 @@ const tokens = (total: number): TokenTotals => ({
   total,
 });
 
-const bucket = (date: string, claude: number, codex = 0, cursor = 0, gemini = 0): DailyBucket => ({
+const bucket = (date: string, claude: number, codex = 0, cursor = 0): DailyBucket => ({
   date,
   claude: tokens(claude),
   codex: tokens(codex),
   cursor: tokens(cursor),
-  gemini: tokens(gemini),
 });
 
 const NOW = Date.parse("2026-11-27T15:00:00Z");
@@ -39,7 +38,6 @@ describe("buildChartDays", () => {
     ]);
     expect(days.map((d) => d.values.claude.total)).toEqual([0, 100, 0, 50]);
     expect(days[3].values.codex.total).toBe(5);
-    expect(days[3].values.gemini.total).toBe(0);
   });
 
   it("starts at the oldest dated bucket for the all-time range and skips unknown dates", () => {
@@ -97,13 +95,10 @@ describe("mountUsageChart", () => {
     const host = document.createElement("div");
     document.body.append(host);
     const chart = mountUsageChart(host);
-    chart.update(
-      buildChartDays([bucket("2026-11-26", 1_200_000, 300_000, 0, 80_000)], 3, NOW),
-      false,
-    );
+    chart.update(buildChartDays([bucket("2026-11-26", 1_200_000, 300_000, 80_000)], 3, NOW), false);
 
     expect(host.querySelectorAll(".usage-chart-line")).toHaveLength(3);
-    expect(host.querySelector(".usage-chart-gemini.usage-chart-line")).not.toBeNull();
+    expect(host.querySelector(".usage-chart-cursor.usage-chart-line")).not.toBeNull();
     expect(host.querySelector(".usage-chart-legend")?.textContent).toContain("Claude1.20M");
 
     host.focus();
@@ -112,7 +107,7 @@ describe("mountUsageChart", () => {
     expect(tooltip.hidden).toBe(false);
     expect(tooltip.textContent).toContain("1.20M");
     expect(tooltip.textContent).toContain("Cursor");
-    expect(tooltip.textContent).toContain("80kGemini");
+    expect(tooltip.textContent).toContain("80kCursor");
     chart.dispose();
   });
 });

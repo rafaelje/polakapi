@@ -11,6 +11,7 @@
     var(--conversation-font, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
 }
 .pane-conversation [hidden],
+.conversation-toolbar .conversation-pick[hidden],
 .pane-conversation[hidden],
 .conversation-toggle[hidden] {
   display: none;
@@ -174,6 +175,9 @@
   flex: none;
   background: var(--text);
   color: var(--bg);
+}
+.conversation-toolbar > :not(.conversation-context) + .conversation-send {
+  margin-inline-start: auto;
 }
 .conversation-context {
   position: relative;

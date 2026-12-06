@@ -11,25 +11,21 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::platform_command;
 
+mod antigravity;
 mod claude_oauth;
 mod codex_jsonl;
 mod codex_oauth;
 mod cursor_api;
 mod file_cache;
-mod gemini_quota;
-mod gemini_sessions;
 mod time;
+pub use antigravity::AntigravitySummary;
 pub use claude_oauth::ClaudeAuthoritative;
 pub use cursor_api::CursorSummary;
-pub use gemini_quota::GeminiSummary;
 
 use codex_jsonl::codex_from_default;
 #[cfg(test)]
 pub(crate) use codex_jsonl::{codex_limits_from_dir, collect_codex_from_dir};
 use file_cache::FileCache;
-use gemini_sessions::collect_gemini_from_default;
-#[cfg(test)]
-pub(crate) use gemini_sessions::{collect_gemini_from_dir, gemini_tokens};
 use time::{as_u64, date_from_iso, unknown_date};
 
 #[cfg(test)]
@@ -51,8 +47,6 @@ use time::iso_to_epoch_seconds;
 //     rate_limits:{primary,secondary,plan_type,...}}`. `last_token_usage` is
 //     per-turn (not cumulative); `rate_limits` is authoritative and comes
 //     straight from OpenAI, so we surface the most recent one as-is.
-//   - Gemini CLI: ~/.gemini/tmp/<project>/chats/ session recordings (JSON or
-//     JSONL depending on the CLI version); see `gemini_sessions`.
 //   - Cursor: no local session ledger — daily tokens and plan usage come from
 //     the cursor.com dashboard API using the local Cursor login (see
 //     `cursor_api`).
@@ -96,7 +90,6 @@ pub struct DailyBucket {
     pub claude: TokenTotals,
     pub codex: TokenTotals,
     pub cursor: TokenTotals,
-    pub gemini: TokenTotals,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
@@ -105,7 +98,6 @@ pub struct ProviderTotals {
     pub claude: TokenTotals,
     pub codex: TokenTotals,
     pub cursor: TokenTotals,
-    pub gemini: TokenTotals,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -173,9 +165,8 @@ pub struct UsageReport {
     /// Cursor plan usage from the cursor.com dashboard API; `None` when no
     /// local Cursor login (IDE or cursor-agent) was found.
     pub cursor_summary: Option<CursorSummary>,
-    /// Gemini CLI plan quota from the Code Assist API; `None` when no local
-    /// Gemini login was found.
-    pub gemini_summary: Option<GeminiSummary>,
+    /// Account quota reported by the installed Antigravity CLI.
+    pub antigravity_summary: Option<AntigravitySummary>,
     /// Server-reported "now" seconds so the UI countdown stays aligned with
     /// the Rust timestamps we returned above.
     pub now_seconds: i64,
@@ -185,27 +176,24 @@ pub struct UsageReport {
 pub async fn usage_summary() -> Result<UsageReport, String> {
     let claude_local = tokio::task::spawn_blocking(claude_from_default);
     let codex_local = tokio::task::spawn_blocking(codex_from_default);
-    let gemini_daily = tokio::task::spawn_blocking(collect_gemini_from_default);
     let claude_authoritative = claude_oauth::fetch();
     let codex_authoritative = codex_oauth::fetch();
     let cursor_data = cursor_api::fetch();
-    let gemini_quota = gemini_quota::fetch();
+    let antigravity_quota = antigravity::fetch();
     let (
         claude_local,
         codex_local,
-        gemini_daily,
         claude_authoritative,
         codex_authoritative,
         cursor_data,
-        gemini_quota,
+        antigravity_quota,
     ) = tokio::join!(
         claude_local,
         codex_local,
-        gemini_daily,
         claude_authoritative,
         codex_authoritative,
         cursor_data,
-        gemini_quota
+        antigravity_quota
     );
 
     let mut merged: BTreeMap<String, DailyBucket> = BTreeMap::new();
@@ -222,7 +210,6 @@ pub async fn usage_summary() -> Result<UsageReport, String> {
                     claude: TokenTotals::default(),
                     codex: TokenTotals::default(),
                     cursor: TokenTotals::default(),
-                    gemini: TokenTotals::default(),
                 });
                 bucket.claude.add(&tokens);
                 totals.claude.add(&tokens);
@@ -244,7 +231,6 @@ pub async fn usage_summary() -> Result<UsageReport, String> {
                     claude: TokenTotals::default(),
                     codex: TokenTotals::default(),
                     cursor: TokenTotals::default(),
-                    gemini: TokenTotals::default(),
                 });
                 bucket.codex.add(&tokens);
                 totals.codex.add(&tokens);
@@ -252,26 +238,6 @@ pub async fn usage_summary() -> Result<UsageReport, String> {
         }
         Err(message) => warnings.push(UsageWarning {
             provider: "codex".to_string(),
-            message,
-        }),
-    }
-
-    match gemini_daily.unwrap_or_else(|error| Err(format!("gemini task failed: {error}"))) {
-        Ok(days) => {
-            for (date, tokens) in days {
-                let bucket = merged.entry(date.clone()).or_insert_with(|| DailyBucket {
-                    date,
-                    claude: TokenTotals::default(),
-                    codex: TokenTotals::default(),
-                    cursor: TokenTotals::default(),
-                    gemini: TokenTotals::default(),
-                });
-                bucket.gemini.add(&tokens);
-                totals.gemini.add(&tokens);
-            }
-        }
-        Err(message) => warnings.push(UsageWarning {
-            provider: "gemini".to_string(),
             message,
         }),
     }
@@ -290,7 +256,6 @@ pub async fn usage_summary() -> Result<UsageReport, String> {
                     claude: TokenTotals::default(),
                     codex: TokenTotals::default(),
                     cursor: TokenTotals::default(),
-                    gemini: TokenTotals::default(),
                 });
                 bucket.cursor.add(&tokens);
                 totals.cursor.add(&tokens);
@@ -337,16 +302,7 @@ pub async fn usage_summary() -> Result<UsageReport, String> {
         }
     };
 
-    let gemini_summary = match gemini_quota {
-        Ok(value) => value,
-        Err(message) => {
-            warnings.push(UsageWarning {
-                provider: "gemini".to_string(),
-                message,
-            });
-            None
-        }
-    };
+    let antigravity_summary = resolve_antigravity_quota(antigravity_quota, &mut warnings);
 
     Ok(UsageReport {
         daily,
@@ -356,9 +312,25 @@ pub async fn usage_summary() -> Result<UsageReport, String> {
         claude_block,
         claude_authoritative,
         cursor_summary,
-        gemini_summary,
+        antigravity_summary,
         now_seconds: now_seconds(),
     })
+}
+
+fn resolve_antigravity_quota(
+    antigravity_quota: Result<Option<antigravity::AntigravitySummary>, String>,
+    warnings: &mut Vec<UsageWarning>,
+) -> Option<antigravity::AntigravitySummary> {
+    match antigravity_quota {
+        Ok(value) => value,
+        Err(message) => {
+            warnings.push(UsageWarning {
+                provider: "agy".to_string(),
+                message: message.clone(),
+            });
+            Some(antigravity::AntigravitySummary::unavailable(message))
+        }
+    }
 }
 
 fn now_seconds() -> i64 {

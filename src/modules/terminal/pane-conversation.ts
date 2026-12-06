@@ -98,7 +98,7 @@ export class PaneConversation {
   private readonly dialog: HTMLDialogElement;
   private readonly mac = isMacPlatform();
   private readonly saved: ConversationHistory;
-  private readonly context = new ConversationContext();
+  private readonly context?: ConversationContext;
   private live: ConversationTurn[] = [];
   private readonly viewport = new ConversationViewport();
   private draftImages: ConversationImage[] = [];
@@ -123,7 +123,8 @@ export class PaneConversation {
         : undefined,
     );
     followAppearance();
-    const name = (this.name = host.agent === "claude" ? "Claude" : "Codex");
+    const name = (this.name =
+      host.agent === "claude" ? "Claude" : host.agent === "agy" ? "Antigravity" : "Codex");
     this.view.className = "pane-conversation";
     this.view.setAttribute("aria-label", name + " conversation");
     this.view.hidden = true;
@@ -185,7 +186,10 @@ export class PaneConversation {
       this.applySetting(change),
     );
     add.after(this.controls.model, this.controls.access);
-    this.submit.before(this.context.el);
+    if (host.agent !== "agy") {
+      this.context = new ConversationContext();
+      this.submit.before(this.context.el);
+    }
     this.toggle.type = "button";
     this.toggle.className = "conversation-toggle";
     this.toggle.title = "Switch conversation view (" + (this.mac ? "⌘E" : "Ctrl+Shift+E") + ")";
@@ -283,7 +287,7 @@ export class PaneConversation {
     this.view.hidden = !visible;
     this.host.pane.classList.toggle("pane--conversation", visible);
     this.host.body.inert = visible;
-    this.saved.setActive(visible);
+    this.saved.setActive(visible && this.host.agent !== "agy");
     if (visible) {
       this.refresh();
       this.updateDraft();
@@ -354,7 +358,7 @@ export class PaneConversation {
     if (input !== "unavailable") this.live = screen.turns;
     if (!this.visible) return;
     const turns = withLiveTurns(this.saved.turns, this.live, this.host.agent === "claude");
-    this.context.update(this.saved.context, screen.contextPercent);
+    this.context?.update(this.saved.context, screen.contextPercent);
     this.ready = input === "ready";
     const working = this.agentWorking(screen);
     const blocked = agentPhase(this.host.ptyId) === "blocked";
@@ -381,7 +385,7 @@ export class PaneConversation {
     this.updateSend();
     const follow =
       this.history.scrollHeight - this.history.scrollTop - this.history.clientHeight < 64;
-    if (!this.defaultsRequested) {
+    if (!this.defaultsRequested && this.host.agent !== "agy") {
       this.defaultsRequested = true;
       void invoke<ConversationDefaults>(
         "agent_conversation_defaults",

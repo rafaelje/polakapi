@@ -511,7 +511,7 @@ mod tests {
     fn normalizes_untrusted_values() {
         let config = TelegramConfig {
             allowed_user_ids: vec![5, -3, 0, 5, 9],
-            cli: "gemini".into(),
+            cli: "agy".into(),
             profile: "root".into(),
             turn_timeout_secs: 1,
             voice_language: "klingon".into(),

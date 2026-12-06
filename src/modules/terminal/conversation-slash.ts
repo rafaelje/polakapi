@@ -54,6 +54,11 @@ const CODEX: SlashCommand[] = [
 ];
 
 export function builtInCommands(agent: ConversationAgent): SlashCommand[] {
+  if (agent === "agy")
+    return [
+      { name: "help", description: "Show available commands and keybindings" },
+      { name: "config", description: "Open Antigravity settings in Terminal" },
+    ];
   return agent === "codex" ? CODEX : CLAUDE;
 }
 

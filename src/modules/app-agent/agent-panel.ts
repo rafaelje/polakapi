@@ -51,6 +51,7 @@ const READY_TIMEOUT_MS = 30_000;
 const READY_POLL_MS = 250;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const normalizeAgentCli = (cli?: string): string => (cli === "gemini" ? "agy" : (cli ?? ""));
 
 export function mountAgentPanel(host: HTMLElement, opts: AgentPanelOptions): AgentPanelHandle {
   const bar = document.createElement("div");
@@ -121,7 +122,7 @@ export function mountAgentPanel(host: HTMLElement, opts: AgentPanelOptions): Age
   let exited = false;
   let starting: Promise<void> | null = null;
   let disposed = false;
-  let selectedCli = opts.initialCli ?? "";
+  let selectedCli = normalizeAgentCli(opts.initialCli);
   let outputAt = 0;
 
   const setStatus = (text: string, kind: "" | "error" = ""): void => {
@@ -146,7 +147,7 @@ export function mountAgentPanel(host: HTMLElement, opts: AgentPanelOptions): Age
     startBtn.disabled = installed.length === 0;
     if (installed.length === 0) {
       setStatus(
-        "No agent CLI found on PATH (claude, codex, cursor-agent, gemini, opencode).",
+        "No agent CLI found on PATH (claude, codex, cursor-agent, agy, opencode).",
         "error",
       );
     }
@@ -259,8 +260,9 @@ export function mountAgentPanel(host: HTMLElement, opts: AgentPanelOptions): Age
     if (disposed) return;
     await detect();
     await teardownPane();
-    if (handoff.cli && clis.some((cli) => cli.id === handoff.cli && cli.path !== null)) {
-      selectedCli = handoff.cli;
+    const handoffCli = normalizeAgentCli(handoff.cli);
+    if (handoffCli && clis.some((cli) => cli.id === handoffCli && cli.path !== null)) {
+      selectedCli = handoffCli;
       select.value = selectedCli;
     }
     const session = handoff.session;
@@ -276,10 +278,13 @@ export function mountAgentPanel(host: HTMLElement, opts: AgentPanelOptions): Age
       await next.attach(paneHost, {
         existingPtyId: session.ptyId,
         snapshot: session.snapshot ?? undefined,
-        cliId: handoff.cli,
+        cliId: handoffCli || undefined,
       });
     } catch (error) {
-      setStatus(`Could not pick up ${handoff.cli}: ${stringifyError(error)}`, "error");
+      setStatus(
+        `Could not pick up ${handoffCli || handoff.cli}: ${stringifyError(error)}`,
+        "error",
+      );
     }
     if (pane !== next) return;
     if (session.exited || next.isExited) {

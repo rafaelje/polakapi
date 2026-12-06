@@ -114,9 +114,9 @@ describe("TerminalSummaries", () => {
     await service.tick();
     expect(service.itemsFor(P1)[0].summary).not.toBeNull();
 
-    panes[0] = { paneId: "a", projectId: P1, cliId: "gemini", index: 1 };
+    panes[0] = { paneId: "a", projectId: P1, cliId: "agy", index: 1 };
     service.sync();
-    expect(service.itemsFor(P1)[0]).toMatchObject({ cliId: "gemini", summary: null });
+    expect(service.itemsFor(P1)[0]).toMatchObject({ cliId: "agy", summary: null });
 
     panes.length = 0;
     service.sync();

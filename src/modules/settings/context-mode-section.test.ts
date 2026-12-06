@@ -40,9 +40,17 @@ beforeEach(() => {
 describe("context mode section", () => {
   it("offers a toggle for every agent CLI", async () => {
     await mount();
-    for (const label of ["Claude Code", "Codex", "OpenCode", "Cursor"]) {
+    for (const label of ["Claude Code", "Codex", "OpenCode", "Cursor", "Antigravity"]) {
       expect(control<HTMLInputElement>(label)).not.toBeNull();
     }
+  });
+
+  it("saves Antigravity's toggle and syncs its hooks", async () => {
+    const group = await mount({ enabled: true });
+    expect(group.textContent).toContain("~/.gemini/config/hooks.json");
+    control<HTMLInputElement>("Antigravity").click();
+    await vi.waitFor(() => expect(syncHooks).toHaveBeenCalledOnce());
+    expect(vi.mocked(saveContextMode).mock.calls[0][0].clis.agy).toBe(true);
   });
 
   it("explains Codex enforcement and trust", async () => {
@@ -62,7 +70,9 @@ describe("context mode section", () => {
   });
 
   it("reflects the stored per-CLI flags", async () => {
-    await mount({ clis: { claude: false, codex: true, opencode: true, cursor: false } });
+    await mount({
+      clis: { claude: false, codex: true, opencode: true, cursor: false, agy: false },
+    });
     expect(control<HTMLInputElement>("Claude Code").checked).toBe(false);
     expect(control<HTMLInputElement>("OpenCode").checked).toBe(true);
   });

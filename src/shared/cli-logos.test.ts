@@ -3,7 +3,7 @@ import { cliLogo, hasCliLogo, setCliLabel } from "./cli-logos";
 
 describe("cli logos", () => {
   it("has a mark for the local terminal and every agent CLI", () => {
-    for (const id of ["shell", "claude", "codex", "cursor", "gemini", "opencode"]) {
+    for (const id of ["shell", "claude", "codex", "cursor", "agy", "opencode"]) {
       const logo = cliLogo(id);
       expect(logo?.tagName.toLowerCase()).toBe("svg");
       expect(logo?.getAttribute("aria-hidden")).toBe("true");
@@ -13,11 +13,11 @@ describe("cli logos", () => {
     expect(cliLogo("unknown")).toBeNull();
   });
 
-  it("gives every copy its own gradient ids", () => {
-    const first = cliLogo("gemini")!;
-    const second = cliLogo("gemini")!;
-    const firstId = first.querySelector("linearGradient")!.id;
-    const secondId = second.querySelector("linearGradient")!.id;
+  it("gives every copy its own definition ids", () => {
+    const first = cliLogo("agy")!;
+    const second = cliLogo("agy")!;
+    const firstId = first.querySelector("[id]")!.id;
+    const secondId = second.querySelector("[id]")!.id;
     expect(firstId).not.toBe(secondId);
     expect(first.innerHTML).toContain(`url(#${firstId})`);
   });

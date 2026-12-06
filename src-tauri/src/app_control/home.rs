@@ -101,22 +101,12 @@ pub fn prepare_in(home: &Path, cli: &str, bin: &str, control: &str) -> Result<La
                 vec!["--approve-mcps".to_string(), "--trust".to_string()],
             )
         }
-        "gemini" => {
+        "agy" => {
             write_json(
-                &home.join(".gemini").join("settings.json"),
-                &json!({
-                    "mcpServers": {
-                        SERVER_NAME: { "command": bin, "args": server_args, "trust": true }
-                    }
-                }),
+                &home.join(".agents").join("mcp_config.json"),
+                &json!({ "mcpServers": { SERVER_NAME: { "command": bin, "args": server_args } } }),
             )?;
-            (
-                "gemini",
-                vec![
-                    "--allowed-mcp-server-names".to_string(),
-                    SERVER_NAME.to_string(),
-                ],
-            )
+            ("agy", Vec::new())
         }
         "opencode" => {
             let mut command = vec![bin.to_string()];
@@ -489,7 +479,7 @@ mod tests {
             "/bin/p",
             "/c.json",
             &HeadlessTurn {
-                cli: "gemini",
+                cli: "agy",
                 profile: "full",
                 resume: None,
                 system: None,
@@ -514,15 +504,12 @@ mod tests {
     }
 
     #[test]
-    fn cursor_gemini_and_opencode_write_config_files() {
+    fn cursor_and_opencode_write_config_files() {
         let dir = tempfile::tempdir().unwrap();
         let cursor = prepare_in(dir.path(), "cursor", "/bin/polakapi", "/c.json").unwrap();
         assert_eq!(cursor.command, "cursor-agent");
         assert_eq!(cursor.args, vec!["--approve-mcps", "--trust"]);
         assert!(dir.path().join(".cursor/mcp.json").is_file());
-        let gemini = prepare_in(dir.path(), "gemini", "/bin/polakapi", "/c.json").unwrap();
-        assert_eq!(gemini.args, vec!["--allowed-mcp-server-names", "polakapi"]);
-        assert!(dir.path().join(".gemini/settings.json").is_file());
         let opencode = prepare_in(dir.path(), "opencode", "/bin/polakapi", "/c.json").unwrap();
         assert!(opencode.args.is_empty());
         let config: Value = serde_json::from_str(
@@ -530,6 +517,24 @@ mod tests {
         )
         .unwrap();
         assert_eq!(config["mcp"]["polakapi"]["command"][1], "app-mcp");
+    }
+
+    #[test]
+    fn antigravity_loads_workspace_scoped_mcp_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let spec = prepare_in(dir.path(), "agy", "/bin/polakapi", "/c.json").unwrap();
+        assert_eq!(spec.command, "agy");
+        assert!(spec.args.is_empty());
+        let settings: Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.path().join(".agents/mcp_config.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            settings["mcpServers"]["polakapi"]["command"],
+            "/bin/polakapi"
+        );
+        assert_eq!(settings["mcpServers"]["polakapi"]["args"][0], "app-mcp");
+        assert!(!dir.path().join(".gemini/settings.json").exists());
     }
 
     #[test]

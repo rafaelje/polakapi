@@ -49,11 +49,11 @@ export const AI_CLI_PROFILES: CliProfile[] = [
     resumeArgs: ["resume"],
   },
   {
-    id: "gemini",
-    label: "Gemini",
-    command: "gemini",
+    id: "agy",
+    label: "Antigravity",
+    command: "agy",
     kind: "ai-cli",
-    resumeArgs: ["--resume"],
+    resumeArgs: ["--continue"],
   },
   {
     ...claude,

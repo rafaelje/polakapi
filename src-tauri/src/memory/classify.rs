@@ -15,7 +15,7 @@ const AGENT_CLIS: &[(&str, &[&str])] = &[
     ("claude", &["claude", "claude-code"]),
     ("codex", &["codex"]),
     ("cursor-agent", &["cursor-agent"]),
-    ("gemini", &["gemini", "gemini-cli"]),
+    ("agy", &["agy", "antigravity"]),
     ("opencode", &["opencode", "opencode-ai"]),
 ];
 const SHELLS: &[&str] = &[

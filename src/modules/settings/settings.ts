@@ -23,6 +23,7 @@ import {
   type TelegramConfigView,
   type TelegramStatusView,
 } from "./telegram-section";
+import { mountUsageSection } from "./usage-section";
 import { mountVoiceControlSection } from "./voice-control-section";
 import "./settings.css";
 
@@ -35,13 +36,15 @@ async function start(): Promise<void> {
   const host = document.querySelector<HTMLDivElement>("#settings")!;
   host.innerHTML = `<aside><h1>Settings</h1>
       <button type="button" class="settings-nav-item selected" data-section="app" aria-current="page"><span aria-hidden="true">⚙</span> App</button>
+      <button type="button" class="settings-nav-item" data-section="usage" aria-current="false">Usage counters</button>
       <button type="button" class="settings-nav-item" data-section="context" aria-current="false"><span aria-hidden="true">◫</span> Context Mode</button>
       <button type="button" class="settings-nav-item" data-section="telegram" aria-current="false"><span aria-hidden="true">✈</span> Telegram</button>
       <button type="button" class="settings-nav-item" data-section="voice" aria-current="false"><span aria-hidden="true">🎤</span> Voice control</button>
     </aside>
     <main>
       <section class="settings-panel" data-panel="app"><h2>App</h2><div class="settings-group"></div><p class="settings-note">Agent alerts require CLI hooks. Permission and input alerts are available for Claude; completion alerts work with Claude, Codex, and Antigravity hooks. Restart agent sessions after enabling hooks.</p></section>
-      <section class="settings-panel" data-panel="context" hidden><h2>Context Mode</h2><div class="settings-group settings-group-context"></div><p class="settings-note">Switching a CLI on installs two hooks — in <code>~/.claude/settings.json</code> for Claude Code, <code>~/.cursor/hooks.json</code> for Cursor: one reroutes large shell output, the other tells the agent how to search it. They only act inside polakapi terminals and are removed when you switch the CLI off. Restart agent sessions that were already open.</p></section>
+      <section class="settings-panel" data-panel="usage" hidden><h2>Usage counters</h2><div class="settings-group settings-group-usage"></div><p class="settings-note">Choose the CLI counters shown in the top toolbar. Changes apply immediately and are saved for next time. Turn them all off to hide every counter.</p></section>
+      <section class="settings-panel" data-panel="context" hidden><h2>Context Mode</h2><div class="settings-group settings-group-context"></div><p class="settings-note">Switching a supported CLI on installs two hooks: one reroutes large shell output, the other tells the agent how to search it. Antigravity uses <code>~/.gemini/config/hooks.json</code>. They only act inside polakapi terminals and are removed when you switch the CLI off. Restart agent sessions that were already open.</p></section>
       <section class="settings-panel" data-panel="telegram" hidden><h2>Telegram</h2><div class="settings-group settings-group-telegram"></div><p class="settings-note">The bot runs inside polakapi and only answers while it is open. Each message starts the chosen CLI without a terminal, with polakapi's tools and none of the CLI's own shell or file tools. Turns are logged to <code>telegram-audit.jsonl</code> in polakapi's data folder.</p></section>
       <section class="settings-panel" data-panel="voice" hidden><h2>Voice control</h2><div class="settings-group settings-group-voice"></div><p class="settings-note">Voice control uses the whisper model, voice language, Piper voice and voice speed from the Telegram section, and needs ffmpeg (with ffplay for spoken answers). Headless turns use the agent tab's CLI when it is Claude Code or Codex, otherwise the Telegram bot's CLI, with polakapi's full set of tools.</p></section>
       <p class="settings-status" role="status"></p>
@@ -68,6 +71,19 @@ async function start(): Promise<void> {
       const detail = error instanceof InvokeError ? error.cause : error;
       status.textContent = detail instanceof Error ? detail.message : String(detail);
     });
+  }
+  try {
+    await mountUsageSection(
+      host.querySelector<HTMLElement>(".settings-group-usage")!,
+      (message) => {
+        status.textContent = message;
+      },
+      () => {
+        status.textContent = "";
+      },
+    );
+  } catch {
+    status.textContent = "Could not load usage counter settings. Reopen Settings to try again.";
   }
   const row = (title: string, description: string): HTMLDivElement =>
     settingsRow(group, title, description);

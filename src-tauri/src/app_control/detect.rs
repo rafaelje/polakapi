@@ -9,7 +9,7 @@ pub const AGENT_CLIS: &[(&str, &str, &str)] = &[
     ("claude", "Claude Code", "claude"),
     ("codex", "Codex", "codex"),
     ("cursor", "Cursor", "cursor-agent"),
-    ("gemini", "Gemini", "gemini"),
+    ("agy", "Antigravity", "agy"),
     ("opencode", "OpenCode", "opencode"),
 ];
 
@@ -41,6 +41,6 @@ mod tests {
     #[test]
     fn lists_every_supported_cli() {
         let ids: Vec<String> = detect().into_iter().map(|cli| cli.id).collect();
-        assert_eq!(ids, vec!["claude", "codex", "cursor", "gemini", "opencode"]);
+        assert_eq!(ids, vec!["claude", "codex", "cursor", "agy", "opencode"]);
     }
 }

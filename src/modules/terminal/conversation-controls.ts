@@ -61,6 +61,7 @@ function accessIcon(choice: AccessChoice | undefined): SVGSVGElement {
 }
 
 const fallbackEfforts: Record<ConversationAgent, string[]> = {
+  agy: [],
   claude: ["low", "medium", "high", "xhigh", "max"],
   codex: [],
 };
@@ -174,7 +175,7 @@ export class ConversationControls {
     host: HTMLElement,
     private readonly apply: (change: SettingChange) => Promise<void>,
   ) {
-    this.name = agent === "claude" ? "Claude" : "Codex";
+    this.name = agent === "claude" ? "Claude" : agent === "agy" ? "Antigravity" : "Codex";
     for (const button of [this.model, this.access]) {
       button.type = "button";
       button.className = "conversation-pick";
@@ -185,6 +186,7 @@ export class ConversationControls {
     this.accessMenu = new Menu(this.access, "Access", () => this.renderAccessMenu());
     host.append(this.modelMenu.el, this.accessMenu.el);
     this.paintButtons();
+    this.model.hidden = this.access.hidden = agent === "agy";
   }
 
   update(state: ControlsState): void {
