@@ -5,6 +5,19 @@
  * colored marks read on top of it.
  * ---------------------------------------------------------------------- */
 
+.pane-menu-popover:has(.cli-label-detail) {
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+}
+
+.cli-label-detail {
+  display: block;
+  margin-top: 2px;
+  color: color-mix(in srgb, var(--text) 75%, var(--panel));
+  font-size: 11px;
+  line-height: 1.4;
+}
+
 .pane-header .pane-badge {
   --cli-color: var(--cli-shell);
   display: inline-flex;

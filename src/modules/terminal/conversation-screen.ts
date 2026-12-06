@@ -21,6 +21,7 @@ export interface ConversationScreen {
   nativeScreen?: string;
   banner?: ConversationSettings;
   footer?: ConversationSettings;
+  contextPercent?: number;
   input: "ready" | "terminal-draft" | "unavailable";
 }
 
@@ -40,7 +41,8 @@ const CLAUDE_TOOL = /^[\w.:-]+\(/;
 const GROUP =
   /^(?:Thought for <?\d+(?:ms|s|m|h)|(?:Ran|Read|Searched|Edited|Wrote|Listed|Called) \d+ (?:shell commands?|files?|patterns?|director(?:y|ies)|tools?))\b/i;
 const MENU = /^(?:\d+[.)]\s|Yes, |No, |Allow once|Always allow)/i;
-const CODEX_STATUS = /for shortcuts|context (?:left|\d+% used)|esc to interrupt|⏎ send/i;
+const CODEX_STATUS =
+  /for shortcuts|context (?:left|used|\d+% (?:used|left))|esc to interrupt|⏎ send/i;
 
 function composer(
   agent: ConversationAgent,
@@ -259,13 +261,15 @@ export function projectConversation(
   const below = agent === "codex" && input === "terminal-draft" ? [] : rows.slice(box.prompt + 1);
   const rule = agent === "claude" ? below.findIndex((row) => RULE.test(row.text)) : -1;
   if (below.slice(rule + 1).some((row) => /\besc to interrupt\b/i.test(row.text))) working = true;
-  const footer = footerSettings(
-    agent,
-    below
-      .slice(rule + 1)
-      .filter((row) => !row.wrapped)
-      .map((row) => row.text),
-  );
+  const footerLines = below
+    .slice(rule + 1)
+    .filter((row) => !row.wrapped)
+    .map((row) => row.text);
+  const footer = footerSettings(agent, footerLines);
+  const contextPercent =
+    agent === "codex"
+      ? codexContextPercent(rows, box.prompt, input === "terminal-draft" ? cursorRow : undefined)
+      : undefined;
   for (const turn of turns) turn.text = turn.text.replace(/[^\S\n]+$/gm, "");
   const messages = turns.filter((turn) => turn.text.trim().length > 0);
   return {
@@ -275,10 +279,39 @@ export function projectConversation(
         ? [...messages, { role: "reasoning", text: progress }]
         : messages,
     input,
+    ...(contextPercent !== undefined && { contextPercent }),
     ...(working ? { working } : {}),
     ...(Object.keys(banner).length && { banner }),
     ...(Object.keys(footer).length && { footer }),
   };
+}
+
+function codexContextPercent(
+  rows: readonly Row[],
+  prompt: number,
+  draftCursor?: number,
+): number | undefined {
+  const floor = Math.max(prompt, draftCursor ?? prompt);
+  for (let i = rows.length - 1; i > floor; i--) {
+    const row = rows[i];
+    if (!row.text.trim()) continue;
+    if (!row.wrapped) {
+      const fields =
+        draftCursor === undefined ? [row.text] : row.text.trim().split(/\s*[·│|•]\s*|\s{2,}/);
+      for (const field of fields) {
+        const match =
+          /\b(\d{1,3})%\s+context\s+(left|used)\b|\bcontext\s+(\d{1,3})%\s+(left|used)\b/i.exec(
+            field,
+          );
+        if (!match || (draftCursor !== undefined && match[0] !== field)) continue;
+        const value = Number(match[1] ?? match[3]);
+        if (value <= 100)
+          return (match[2] ?? match[4]).toLowerCase() === "left" ? 100 - value : value;
+      }
+    }
+    if (draftCursor !== undefined) break; // Earlier rows can be multiline draft text.
+  }
+  return undefined;
 }
 
 function styledHint(line: IBufferLine, start: number): boolean {

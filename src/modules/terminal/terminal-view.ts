@@ -111,7 +111,7 @@ export class TerminalViewRenderer {
         const profile = resolveProfile(specs.get(id)?.cliId);
         return {
           id,
-          cliId: profile.id,
+          cliId: profile.codeModeFor ?? profile.id,
           name: profile.kind === "shell" ? "Shell" : profile.label,
           title: this.panes.get(id)?.titleEl.textContent ?? "",
           summary: this.summaryFor?.(id) ?? null,

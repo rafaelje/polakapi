@@ -8,6 +8,7 @@ use serde_json::Value;
 use tauri::State;
 
 use super::{
+    context_usage::ContextUsage,
     conversation_codex,
     conversation_events::{self, Message},
     conversation_settings::Settings,
@@ -30,6 +31,8 @@ pub struct Page {
     more: bool,
     turns: Vec<Message>,
     settings: Settings,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    context: Option<ContextUsage>,
 }
 
 #[derive(Deserialize)]
@@ -109,6 +112,7 @@ fn read_page(path: &Path, session_id: String, cursor: Option<Cursor>, codex: boo
     let mut offset = start;
     let mut turns = Vec::new();
     let mut settings = Settings::default();
+    let mut context = None;
     let mut line = Vec::new();
     while offset < length && offset - start < 1024 * 1024 {
         line.clear();
@@ -129,6 +133,9 @@ fn read_page(path: &Path, session_id: String, cursor: Option<Cursor>, codex: boo
         }
         offset += bytes;
         if let Ok(record) = serde_json::from_slice::<Value>(&line) {
+            if let Some(usage) = ContextUsage::from_record(&record, codex) {
+                context = Some(usage);
+            }
             settings.observe(&record, codex);
             if codex {
                 conversation_events::codex(&record, &mut turns, &mut user_event);
@@ -147,6 +154,7 @@ fn read_page(path: &Path, session_id: String, cursor: Option<Cursor>, codex: boo
         },
         turns,
         settings,
+        context,
     })
 }
 
@@ -173,6 +181,45 @@ fn skip_line(input: &mut impl BufRead) -> Option<u64> {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn reports_only_new_usage_from_the_current_context_window() {
+        use serde_json::json;
+        for codex in [false, true] {
+            let mut f = tempfile::NamedTempFile::new().unwrap();
+            let measurement = if codex {
+                json!({"type":"event_msg","payload":{"type":"token_count","info":{
+                    "last_token_usage":{"input_tokens":80,"cached_input_tokens":50,"total_tokens":100},
+                    "total_token_usage":{"total_tokens":3000},"model_context_window":1000
+                }}})
+            } else {
+                json!({"type":"assistant","message":{"model":"claude-sonnet-4-5","usage":{
+                    "input_tokens":10,"cache_read_input_tokens":60,"cache_creation_input_tokens":30
+                }}})
+            };
+            writeln!(f, "{measurement}").unwrap();
+            if !codex {
+                let mut sidechain = measurement.clone();
+                sidechain["isSidechain"] = json!(true);
+                sidechain["message"]["usage"]["input_tokens"] = json!(5000);
+                writeln!(f, "{sidechain}").unwrap();
+            }
+            let page = read_page(f.path(), "A".into(), None, codex).unwrap();
+            let usage = page.context.unwrap();
+            assert_eq!(usage.used, Some(100));
+            assert_eq!(usage.limit, Some(if codex { 1_000 } else { 200_000 }));
+            let idle = read_page(f.path(), "A".into(), Some(page.cursor), codex).unwrap();
+            assert!(idle.context.is_none());
+            let boundary = if codex {
+                json!({"type":"compacted"})
+            } else {
+                json!({"type":"system","subtype":"compact_boundary"})
+            };
+            writeln!(f, "{boundary}").unwrap();
+            let compacted = read_page(f.path(), "A".into(), Some(idle.cursor), codex).unwrap();
+            assert!(compacted.context.unwrap().used.is_none());
+        }
+    }
 
     #[test]
     fn finds_only_the_session_registered_to_the_pane_process() {

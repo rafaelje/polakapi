@@ -11,6 +11,7 @@ export interface PtySpawnOptions {
   command?: string | null;
   args?: string[] | null;
   cwd?: string | null;
+  codeMode?: boolean;
 }
 
 export function ptySpawn(opts: PtySpawnOptions): Promise<string> {
@@ -22,6 +23,7 @@ export function ptySpawn(opts: PtySpawnOptions): Promise<string> {
       command: opts.command ?? null,
       args: opts.args ?? null,
       cwd: opts.cwd ?? null,
+      codeMode: opts.codeMode ?? false,
     },
     { errorMessage: "Failed to spawn terminal" },
   );

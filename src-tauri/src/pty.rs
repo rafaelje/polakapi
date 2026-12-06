@@ -17,7 +17,7 @@ mod output;
 mod owners;
 mod roots;
 
-use environment::configure_terminal_environment;
+use environment::{configure_terminal_environment, terminal_command};
 use output::OutputQueue;
 pub use roots::SessionRoot;
 
@@ -167,21 +167,14 @@ pub struct PtyExitPayload {
 pub fn spawn_session(
     app: AppHandle,
     store: Arc<PtyStore>,
-    cols: u16,
-    rows: u16,
+    size: PtySize,
     command: Option<String>,
     args: Option<Vec<String>>,
     cwd: Option<String>,
+    code_mode: bool,
 ) -> Result<String, String> {
     let pty_system = NativePtySystem::default();
-    let pair = pty_system
-        .openpty(PtySize {
-            rows,
-            cols,
-            pixel_width: 0,
-            pixel_height: 0,
-        })
-        .map_err(|e| e.to_string())?;
+    let pair = pty_system.openpty(size).map_err(|e| e.to_string())?;
 
     // Captured before command/args are consumed below — no command and no
     // args means the frontend's plain "shell" spawn path.
@@ -190,16 +183,14 @@ pub fn spawn_session(
 
     let shell = resolve_command(command)?;
     let program = platform_command::resolve_program(&shell)?;
-    let mut validated_args = validate_args(args)?;
-    if ai_cli_basename(&shell).as_deref() == Some("codex") {
-        validated_args = codex_tui::launch_args(validated_args);
-    }
+    let cli = ai_cli_basename(&shell);
+    let validated_args = validate_args(args)?;
     let validated_cwd = validate_cwd(cwd)?;
 
     let id = uuid::Uuid::new_v4().to_string();
 
-    let mut cmd =
-        platform_command::portable_command(&program, &validated_args, !is_allowed_shell(&shell))?;
+    let (mut cmd, validated_args) =
+        terminal_command(&program, cli.as_deref(), validated_args, code_mode)?;
     match &validated_cwd {
         Some(dir) => cmd.env(crate::ctx::paths::PROJECT_DIR_ENV, dir),
         None => cmd.env_remove(crate::ctx::paths::PROJECT_DIR_ENV),
@@ -236,7 +227,7 @@ pub fn spawn_session(
         writer: Mutex::new(writer),
         master: Mutex::new(pair.master),
         child: Mutex::new(child),
-        cli: ai_cli_basename(&shell),
+        cli,
         launch_args: validated_args,
         cwd: effective_cwd,
         replay: Mutex::new(Default::default()),

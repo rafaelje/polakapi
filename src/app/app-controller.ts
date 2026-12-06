@@ -12,6 +12,7 @@ import { wireShortcuts } from "../shared/keyboard/shortcuts";
 import { invoke } from "../shared/tauri/invoke";
 import { showToast } from "../shared/ui/toast";
 import { onPtyData, onPtyExit, ptyKill } from "../modules/terminal/pty-client";
+import { resolveProfile } from "../modules/terminal/cli-registry";
 import {
   formatMemoryIndicator,
   startMemoryGuard,
@@ -414,10 +415,11 @@ export class AppController {
       const launchArgs = buildResumeLaunchArgs(request.agent, request.nativeId);
       workspaces.controller.setActiveProject(project.id);
       const manager = this.router.getOrCreate(project);
+      const selected = resolveProfile(manager.getActiveCli());
       const pane = await manager.addPane({
         title: request.title,
         cwd: request.cwd ?? project.path,
-        cliId: request.agent,
+        cliId: selected.codeModeFor === request.agent ? selected.id : request.agent,
         launchArgs,
       });
       if (pane?.ptyId) manager.setFocus(pane.ptyId, true);

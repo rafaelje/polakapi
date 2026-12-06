@@ -16,6 +16,7 @@ import { appendMessageImages, PREVIEW_EVENT, splitImages } from "./conversation-
 import { ConversationFileLinks } from "./conversation-file-links";
 import { linkify } from "./conversation-links";
 import { ConversationHistory, withLiveTurns } from "./conversation-history";
+import { ConversationContext } from "./conversation-context";
 import type { Terminal } from "@xterm/xterm";
 import { cliLogo } from "../../shared/cli-logos";
 import { isMacPlatform } from "../../shared/keyboard/shortcuts";
@@ -97,6 +98,7 @@ export class PaneConversation {
   private readonly dialog: HTMLDialogElement;
   private readonly mac = isMacPlatform();
   private readonly saved: ConversationHistory;
+  private readonly context?: ConversationContext;
   private live: ConversationTurn[] = [];
   private readonly viewport = new ConversationViewport();
   private draftImages: ConversationImage[] = [];
@@ -184,6 +186,10 @@ export class PaneConversation {
       this.applySetting(change),
     );
     add.after(this.controls.model, this.controls.access);
+    if (host.agent !== "agy") {
+      this.context = new ConversationContext();
+      this.submit.before(this.context.el);
+    }
     this.toggle.type = "button";
     this.toggle.className = "conversation-toggle";
     this.toggle.title = "Switch conversation view (" + (this.mac ? "⌘E" : "Ctrl+Shift+E") + ")";
@@ -352,6 +358,7 @@ export class PaneConversation {
     if (input !== "unavailable") this.live = screen.turns;
     if (!this.visible) return;
     const turns = withLiveTurns(this.saved.turns, this.live, this.host.agent === "claude");
+    this.context?.update(this.saved.context, screen.contextPercent);
     this.ready = input === "ready";
     const working = this.agentWorking(screen);
     const blocked = agentPhase(this.host.ptyId) === "blocked";
@@ -363,17 +370,18 @@ export class PaneConversation {
         linkify(screen.nativeScreen ?? "", undefined, "block"),
       );
     this.input.disabled = !!screen.permission;
-    this.status.textContent = screen.permission
-      ? ""
-      : this.ready
-        ? working
-          ? "Working…"
-          : ""
+    const showWorking = this.ready && working && !screen.permission;
+    this.status.classList.toggle("is-working", showWorking);
+    const status = showWorking
+      ? "Working…"
+      : screen.permission || this.ready
+        ? ""
         : input === "terminal-draft"
           ? "Finish the draft in Terminal to send a new message here."
           : blocked
             ? `${this.name} is asking for permission. Answer it in Terminal (${this.mac ? "⌘E" : "Ctrl+Shift+E"}).`
             : "Open Terminal to continue when the agent needs input.";
+    if (this.status.textContent !== status) this.status.textContent = status;
     this.updateSend();
     const follow =
       this.history.scrollHeight - this.history.scrollTop - this.history.clientHeight < 64;

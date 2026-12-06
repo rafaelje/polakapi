@@ -12,6 +12,12 @@ polakapi is a cross-platform desktop workspace for running AI coding agents and 
 - Use Claude Code, Codex, OpenCode, or any other terminal-based tool.
 - Operate polakapi from an agent tab, or from Telegram through an optional bot limited to allowed users.
 
+### Start a terminal in Code Mode
+
+Open the arrow beside **Start**, choose **Claude · Code Mode** or **Codex · Code Mode**, then click **Start**. The project remembers the selected profile. The ordinary Claude and Codex entries use the CLI's own defaults.
+
+Code Mode lets the agent call tools from code. Claude requests confirmation on first use and requires a supported installation and model. polakapi starts Codex with `-c features.code_mode.enabled=true` for that terminal. The selected model can determine the effective tool mode. [Claude Code requirements](https://code.claude.com/docs/en/code-mode) · [Codex configuration](https://developers.openai.com/codex/config-reference/) · [Codex tool mode selection](https://github.com/openai/codex/blob/main/codex-rs/core/src/tools/mod.rs)
+
 ## Install
 
 Download the desktop package from [GitHub Releases](https://github.com/rafaelje/polakapi/releases). Building from source is not required.
@@ -174,6 +180,10 @@ block. Their block menu is unavailable; use selection Copy instead. Commands
 run after the handoff are tracked normally.
 
 ### Agent conversations in Tabs
+
+In a Claude or Codex chat, the ring beside **Send** fills as the conversation uses its context window. Hover over it or focus it with **Tab** to see the percentage and available token counts. An **≈** marks an estimated window. The spinner beside **Working…** follows the agent's activity and respects reduced motion.
+
+![Chat composer with the context ring beside Send and a spinner beside Working](docs/screenshots/conversation-context.jpg)
 
 Choose **Tabs** in the project view and open a **Codex** or **Claude** terminal. The tab opens in chat. Press **Enter** to send, use **Shift+Enter** for a new line, and paste a screenshot or use **+** to preview an image and include its local path in your message. Click a URL in a reply to open it in your browser. Each exchange has a collapsible activity group for published reasoning summaries, progress messages, and tool calls. Active groups open automatically. Completed groups fold so the reply stays visible. Expand a command or file operation to inspect its input and available output. Replies render Markdown tables, lists, and code blocks. The footer loads configured defaults at startup and updates each field when the live session reports it. Hover over a value to see its source. New Codex panes report their thread ID in the terminal title so the chat can retrieve activity after a screen redraw. An already-running Codex pane can show the activity visible in its terminal.
 

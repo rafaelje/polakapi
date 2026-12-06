@@ -5,6 +5,8 @@ export interface CliProfile {
   args?: string[];
   kind: "shell" | "ai-cli";
   resumeArgs?: string[];
+  codeModeFor?: "claude" | "codex";
+  description?: string;
 }
 
 export const SHELL_PROFILE: CliProfile = {
@@ -14,15 +16,24 @@ export const SHELL_PROFILE: CliProfile = {
   kind: "shell",
 };
 
+const claude: CliProfile = {
+  id: "claude",
+  label: "Claude",
+  command: "claude",
+  kind: "ai-cli",
+  resumeArgs: ["--continue"],
+};
+const codex: CliProfile = {
+  id: "codex",
+  label: "Codex",
+  command: "codex",
+  kind: "ai-cli",
+  resumeArgs: ["resume", "--last"],
+};
+
 export const AI_CLI_PROFILES: CliProfile[] = [
-  { id: "claude", label: "Claude", command: "claude", kind: "ai-cli", resumeArgs: ["--continue"] },
-  {
-    id: "codex",
-    label: "Codex",
-    command: "codex",
-    kind: "ai-cli",
-    resumeArgs: ["resume", "--last"],
-  },
+  claude,
+  codex,
   {
     id: "opencode",
     label: "Opencode",
@@ -43,6 +54,20 @@ export const AI_CLI_PROFILES: CliProfile[] = [
     command: "agy",
     kind: "ai-cli",
     resumeArgs: ["--continue"],
+  },
+  {
+    ...claude,
+    id: "claude-code-mode",
+    label: "Claude · Code Mode",
+    codeModeFor: "claude",
+    description: "Confirm in Claude on first launch.",
+  },
+  {
+    ...codex,
+    id: "codex-code-mode",
+    label: "Codex · Code Mode",
+    codeModeFor: "codex",
+    description: "Availability depends on the model.",
   },
 ];
 

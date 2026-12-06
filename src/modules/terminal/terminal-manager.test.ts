@@ -426,10 +426,10 @@ describe("TerminalManager suspend/resume", () => {
     expect(manager.ids()).toEqual([id]);
   });
 
-  it("resumePane respawns with the profile's resumeArgs in the same slot", async () => {
+  it.each(["claude", "claude-code-mode"])("resumes %s in the same slot", async (cliId) => {
     const manager = makeManager();
     await manager.addPane({ cliId: "shell" });
-    await manager.addPane({ cliId: "claude", startupCmd: "echo hi" });
+    await manager.addPane({ cliId, startupCmd: "echo hi" });
     await manager.addPane({ cliId: "shell" });
     const suspendedId = manager.ids()[1];
 
@@ -439,6 +439,7 @@ describe("TerminalManager suspend/resume", () => {
 
     const lastAttach = fake.attachCalls[fake.attachCalls.length - 1];
     expect(lastAttach?.opts?.command).toBe("claude");
+    expect(lastAttach?.opts?.cliId).toBe(cliId);
     expect(lastAttach?.opts?.args).toEqual(["--continue"]);
     expect(manager.ids()[1]).toBe(lastAttach?.ptyId);
     expect(manager.specs()[1]?.suspended).toBeUndefined();
