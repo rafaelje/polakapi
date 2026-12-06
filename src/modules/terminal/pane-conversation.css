@@ -11,6 +11,7 @@
     var(--conversation-font, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
 }
 .pane-conversation [hidden],
+.conversation-toolbar .conversation-pick[hidden],
 .pane-conversation[hidden],
 .conversation-toggle[hidden] {
   display: none;

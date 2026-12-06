@@ -5,14 +5,16 @@ use serde_json::{json, Map, Value};
 
 use crate::ctx::config::{self, CtxConfig};
 
+mod antigravity;
+
 // Installs and removes the context mode hooks so they follow the Settings
 // toggles: Claude Code in ~/.claude/settings.json, the Cursor CLI in
-// ~/.cursor/hooks.json, and Codex in ~/.codex/hooks.json. Both formats were
-// verified against real sessions,
-// including that a rewrite without a permission decision is honoured.
+// ~/.cursor/hooks.json, Codex in ~/.codex/hooks.json, and Antigravity in
+// ~/.gemini/config/hooks.json.
 //
-// The two files differ in shape. Claude nests handlers inside matcher groups;
-// Cursor lists flat entries under a versioned root. Each hook passes `--for`, so
+// Claude nests handlers inside matcher groups; Antigravity uses named groups
+// with flat session handlers. Cursor lists flat entries under a versioned root.
+// Each hook passes `--for`, so
 // the Claude hook stays quiet when the Cursor CLI reads Claude's file too.
 //
 // Hooks carry their own marker, separate from the capture hooks', so syncing
@@ -30,6 +32,7 @@ pub struct SyncResult {
     /// True when the hooks are now present for the Cursor CLI.
     pub cursor_hooks: bool,
     pub codex_hooks: bool,
+    pub agy_hooks: bool,
     /// False when every file already matched and nothing was written.
     pub changed: bool,
 }
@@ -41,12 +44,16 @@ enum Format {
     Codex,
     /// `{"version": 1, "hooks": {"event": [handler]}}`
     Cursor,
+    Antigravity,
 }
 
 #[tauri::command]
 pub fn ctx_sync_hooks(app: tauri::AppHandle) -> Result<SyncResult, String> {
     let config = config::config_path_for_app(&app)
-        .map(|path| config::parse(&config::read_raw(&path)))
+        .map(|path| {
+            config::mirror_for_sandbox(&path);
+            config::parse(&config::read_raw(&path))
+        })
         .unwrap_or_default();
     sync_for_current_binary(&config)
 }
@@ -65,14 +72,38 @@ pub fn sync_home(home: &Path, bin: &str, config: &CtxConfig) -> Result<SyncResul
     let claude = config.enabled_for("claude");
     let cursor = config.enabled_for("cursor");
     let codex = config.enabled_for("codex");
-    let codex_changed = sync_file(&home.join(".codex/hooks.json"), bin, codex, Format::Codex)?;
-    let claude_changed = sync(&claude_settings_path(home), bin, claude)?;
-    let cursor_changed = sync_cursor(&cursor_hooks_path(home), bin, cursor)?;
+    let agy = config.enabled_for("agy");
+    let mut errors = Vec::new();
+    let mut record = |result: Result<bool, String>| match result {
+        Ok(changed) => changed,
+        Err(error) => {
+            errors.push(error);
+            false
+        }
+    };
+    let agy_changed = record(sync_file(
+        &home.join(".gemini/config/hooks.json"),
+        bin,
+        agy,
+        Format::Antigravity,
+    ));
+    let codex_changed = record(sync_file(
+        &home.join(".codex/hooks.json"),
+        bin,
+        codex,
+        Format::Codex,
+    ));
+    let claude_changed = record(sync(&claude_settings_path(home), bin, claude));
+    let cursor_changed = record(sync_cursor(&cursor_hooks_path(home), bin, cursor));
+    if !errors.is_empty() {
+        return Err(errors.join("; "));
+    }
     Ok(SyncResult {
         claude_hooks: claude,
         cursor_hooks: cursor,
         codex_hooks: codex,
-        changed: claude_changed || cursor_changed || codex_changed,
+        agy_hooks: agy,
+        changed: claude_changed || cursor_changed || codex_changed || agy_changed,
     })
 }
 
@@ -120,6 +151,7 @@ fn sync_file(path: &Path, bin: &str, enabled: bool, format: Format) -> Result<bo
     match format {
         Format::Claude | Format::Codex => apply(&mut root, bin, enabled, format)?,
         Format::Cursor => apply_cursor(&mut root, bin, enabled)?,
+        Format::Antigravity => antigravity::apply(&mut root, bin, enabled)?,
     }
     if root == before && (original.is_some() || !enabled) {
         return Ok(false);
@@ -250,7 +282,7 @@ fn is_own_command(command: &str) -> bool {
     };
     let target_ok = matches!(
         rest.trim(),
-        "" | "--for claude" | "--for cursor" | "--for codex"
+        "" | "--for claude" | "--for cursor" | "--for codex" | "--for agy"
     );
     let binary = binary.trim().trim_matches(['\'', '"']);
     target_ok
@@ -302,7 +334,7 @@ fn add_group(hooks: &mut Map<String, Value>, event: &str, matcher: Option<&str>,
 /// Writes through a sibling temp file so a crash mid-write never leaves Claude
 /// with a truncated settings file. A symlinked settings file (dotfiles setups)
 /// is written through to its target, keeping the link and the target's mode.
-fn write_atomically(path: &Path, text: &str) -> Result<(), String> {
+pub(crate) fn write_atomically(path: &Path, text: &str) -> Result<(), String> {
     let target = match std::fs::canonicalize(path) {
         Ok(target) => target,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -397,3 +429,6 @@ fn persist_settings(temp: tempfile::TempPath, target: &Path) -> Result<(), Strin
 #[cfg(test)]
 #[path = "install_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod antigravity_tests;

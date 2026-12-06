@@ -93,6 +93,41 @@ describe("workspaces store", () => {
     expect(await loadWorkspaces()).toEqual(state);
   });
 
+  it("migrates saved Gemini panes, defaults and layout templates to Antigravity", async () => {
+    const savedProject = {
+      ...project("p1", "One"),
+      activeCliId: "gemini",
+      terminals: [
+        { id: "t1", cliId: "gemini" },
+        { id: "t2", cliId: "codex" },
+      ],
+    };
+    const state: WorkspacesState = {
+      schemaVersion: 1,
+      activeProjectId: pid("p1"),
+      workspaces: [workspace("w1", "Alpha", [savedProject])],
+      layoutTemplates: [
+        {
+          id: "layout",
+          name: "Agents",
+          specs: [{ id: "t1", cliId: "gemini" }],
+          layout: { type: "pane", paneId: "t1" },
+        },
+      ],
+    };
+    mockStore.store.set("state", state);
+    const { loadWorkspaces } = await freshModule();
+    const loaded = await loadWorkspaces();
+    expect(loaded.workspaces[0].projects[0]).toMatchObject({
+      activeCliId: "agy",
+      terminals: [
+        { id: "t1", cliId: "agy" },
+        { id: "t2", cliId: "codex" },
+      ],
+    });
+    expect(loaded.layoutTemplates?.[0].specs[0].cliId).toBe("agy");
+  });
+
   it("queueSaveWorkspaces debounces writes to the latest snapshot", async () => {
     const { queueSaveWorkspaces, flushSaveWorkspaces, createEmptyWorkspacesState } =
       await freshModule();

@@ -516,7 +516,11 @@ export class TerminalPane {
   setConversationAvailable(active: boolean): void {
     const available =
       active && !!this.ptyId && !this.spawnFailed && !this.exited && !this.suspended;
-    if (available && !this.conversation && (this.cliId === "codex" || this.cliId === "claude")) {
+    if (
+      available &&
+      !this.conversation &&
+      (this.cliId === "codex" || this.cliId === "claude" || this.cliId === "agy")
+    ) {
       this.conversation = new PaneConversation({
         ptyId: this.ptyId,
         pane: this.el,

@@ -270,6 +270,7 @@ async function claudeAccess(session: Session, host: DriverHost, access: string):
 }
 
 export async function applySetting(host: DriverHost, change: SettingChange): Promise<void> {
+  if (host.agent === "agy") throw new DriverError("Change Antigravity settings in Terminal.");
   const session = new Session(host);
   if (host.agent === "codex") {
     if (change.kind === "access") return codexAccess(session, change.access);

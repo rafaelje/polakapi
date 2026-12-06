@@ -42,6 +42,12 @@ describe("persistence", () => {
     expect(await loadLayout()).toEqual({});
   });
 
+  it("migrates legacy gemini agentCli selection to agy on load", async () => {
+    mockStore.store.set("layout", { agentCli: "gemini", hideLeft: true });
+    const { loadLayout } = await freshModule();
+    expect(await loadLayout()).toEqual({ agentCli: "agy", hideLeft: true });
+  });
+
   it("queueSave debounces writes and merges patches", async () => {
     const { queueSave, flushSave } = await freshModule();
     queueSave({ sidebarLeftWidth: 220 });

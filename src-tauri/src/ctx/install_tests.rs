@@ -40,7 +40,7 @@ fn failed_atomic_replacement_leaves_no_temporary_file() {
 fn atomic_writes_create_private_files_and_preserve_existing_modes() {
     use std::os::unix::fs::PermissionsExt;
     let home = tempfile::tempdir().unwrap();
-    for format in [Format::Claude, Format::Cursor] {
+    for format in [Format::Claude, Format::Cursor, Format::Antigravity] {
         let path = home.path().join("settings.json");
         sync_file(&path, "/opt/polakapi", true, format).unwrap();
         assert_eq!(
@@ -64,7 +64,7 @@ fn atomic_writes_create_private_files_and_preserve_existing_modes() {
 fn concurrent_hook_syncs_publish_whole_json_without_temporary_files() {
     use std::sync::{Arc, Barrier};
     let home = tempfile::tempdir().unwrap();
-    for format in [Format::Claude, Format::Cursor] {
+    for format in [Format::Claude, Format::Cursor, Format::Antigravity] {
         let path = home.path().join("settings.json");
         std::fs::write(&path, "{\"custom\":true}").unwrap();
         sync_file(&path, "/initial/polakapi", true, format).unwrap();
@@ -95,6 +95,10 @@ fn concurrent_hook_syncs_publish_whole_json_without_temporary_files() {
                 Format::Cursor => (
                     &root["hooks"]["preToolUse"][0],
                     &root["hooks"]["sessionStart"][0],
+                ),
+                Format::Antigravity => (
+                    &root["polakapi-context-mode"]["PreToolUse"][0]["hooks"][0],
+                    &root["polakapi-context-mode"]["SessionStart"][0],
                 ),
             };
             assert_eq!(pre["command"], start["command"]);

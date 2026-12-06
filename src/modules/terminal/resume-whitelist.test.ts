@@ -7,6 +7,7 @@ describe("shouldReplayShellCommand", () => {
     expect(shouldReplayShellCommand("lazygit", false)).toBe(true);
     expect(shouldReplayShellCommand("nvim", false)).toBe(true);
     expect(shouldReplayShellCommand("python", false)).toBe(true);
+    expect(shouldReplayShellCommand("agy", false)).toBe(true);
   });
 
   it("rejects one-shot mutating commands like git push", () => {

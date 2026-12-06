@@ -47,6 +47,12 @@ describe("resumeArgs", () => {
     expect(resolveProfile("claude").resumeArgs).toEqual(["--continue"]);
     expect(resolveProfile("codex").resumeArgs).toEqual(["resume", "--last"]);
     expect(resolveProfile("opencode").resumeArgs).toEqual(["--continue"]);
+    expect(resolveProfile("agy")).toMatchObject({
+      label: "Antigravity",
+      command: "agy",
+      resumeArgs: ["--continue"],
+    });
+    expect(AI_CLI_PROFILES.some((profile) => profile.id === "gemini")).toBe(false);
   });
 
   it("leaves the shell profile without resumeArgs (plain respawn)", () => {

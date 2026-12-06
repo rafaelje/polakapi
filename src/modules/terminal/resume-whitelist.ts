@@ -39,6 +39,7 @@ export const RESUME_COMMAND_WHITELIST: ReadonlySet<string> = new Set([
   "codex",
   "opencode",
   "cursor-agent",
+  "agy",
 ]);
 
 export function shouldReplayShellCommand(command: string, isAlias: boolean): boolean {

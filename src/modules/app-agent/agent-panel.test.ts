@@ -66,7 +66,7 @@ import { mountAgentPanel } from "./agent-panel";
 const detected = [
   { id: "claude", label: "Claude Code", command: "claude", path: "/bin/claude" },
   { id: "codex", label: "Codex", command: "codex", path: null },
-  { id: "gemini", label: "Gemini", command: "gemini", path: "/bin/gemini" },
+  { id: "agy", label: "Antigravity", command: "agy", path: "/bin/agy" },
 ];
 
 const spec = {
@@ -106,7 +106,7 @@ describe("agent panel", () => {
     vi.unstubAllGlobals();
   });
 
-  it("lists installed CLIs on activate and disables the missing ones", async () => {
+  it("lists installed CLIs on activate, migrates legacy gemini to agy, and disables missing ones", async () => {
     const onCliChange = vi.fn();
     const panel = mountAgentPanel(host, {
       isVisible: () => true,
@@ -120,10 +120,10 @@ describe("agent panel", () => {
     expect(options.map((o) => o.textContent)).toEqual([
       "Claude Code",
       "Codex (not installed)",
-      "Gemini",
+      "Antigravity",
     ]);
     expect(options[1].disabled).toBe(true);
-    expect(select.value).toBe("gemini");
+    expect(select.value).toBe("agy");
     expect(panes).toHaveLength(0);
     select.value = "claude";
     select.dispatchEvent(new Event("change"));
@@ -131,12 +131,28 @@ describe("agent panel", () => {
     await panel.dispose();
   });
 
-  it("falls back to the first installed CLI when the saved one is missing", async () => {
+  it("falls back to the first installed CLI when the saved or migrated one is missing", async () => {
     const panel = mountAgentPanel(host, { isVisible: () => true, initialCli: "codex" });
     panel.activate();
     await flush();
     expect(host.querySelector<HTMLSelectElement>(".agent-panel-select")!.value).toBe("claude");
     await panel.dispose();
+
+    host.replaceChildren();
+    invoke.mockImplementation((command: string) => {
+      if (command === "agent_cli_detect") {
+        return Promise.resolve([
+          { id: "claude", label: "Claude Code", command: "claude", path: "/bin/claude" },
+          { id: "agy", label: "Antigravity", command: "agy", path: null },
+        ]);
+      }
+      return Promise.reject(new Error(`unexpected ${command}`));
+    });
+    const fallbackPanel = mountAgentPanel(host, { isVisible: () => true, initialCli: "gemini" });
+    fallbackPanel.activate();
+    await flush();
+    expect(host.querySelector<HTMLSelectElement>(".agent-panel-select")!.value).toBe("claude");
+    await fallbackPanel.dispose();
   });
 
   it("starts the chosen CLI in the agent home, routes its PTY and relaunches after exit", async () => {

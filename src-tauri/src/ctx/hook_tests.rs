@@ -11,6 +11,7 @@ fn env(enabled: bool, cli: &str) -> HookEnv {
             ..CtxConfig::default()
         },
         bin: "/opt/polakapi".to_string(),
+        already_instructed: false,
     }
 }
 
@@ -18,6 +19,125 @@ fn cursor_env() -> HookEnv {
     HookEnv {
         target: Target::Cursor,
         ..env(true, "cursor-agent")
+    }
+}
+
+fn agy_env() -> HookEnv {
+    HookEnv {
+        target: Target::Antigravity,
+        config: CtxConfig {
+            enabled: true,
+            clis: vec!["agy".into()],
+            ..CtxConfig::default()
+        },
+        ..env(true, "agy")
+    }
+}
+
+fn agy_shell(command: &str) -> Value {
+    json!({
+        "hookEventName": "PreToolUse",
+        "conversationId": "conversation-1",
+        "transcriptPath": "/home/u/.gemini/antigravity-cli/brain/conversation-1/.system_generated/logs/transcript.jsonl",
+        "toolCall": { "id": "call-1", "name": "run_command", "args": {
+            "CommandLine": command, "WaitMsBeforeAsync": 5000, "BypassSandbox": false,
+        } },
+    })
+}
+
+#[test]
+fn antigravity_rewrites_only_the_native_command_without_granting_permission() {
+    assert_eq!(Target::from_arg("agy"), Some(Target::Antigravity));
+    let event = agy_shell("git log --oneline");
+    let original = event.clone();
+    let reply = respond(&event, &agy_env()).unwrap();
+    assert_eq!(reply["decision"], "allow");
+    assert_eq!(reply["overwrite"].as_object().unwrap().len(), 1);
+    assert!(reply["overwrite"]["CommandLine"]
+        .as_str()
+        .unwrap()
+        .contains("ctx exec"));
+    assert!(reply["overwrite"]["CommandLine"]
+        .as_str()
+        .unwrap()
+        .contains("git log --oneline"));
+    assert!(reply.get("permissionOverrides").is_none());
+    assert!(reply.get("hookSpecificOutput").is_none());
+    assert_eq!(event, original);
+}
+
+#[test]
+fn antigravity_injects_native_session_instructions() {
+    let reply = respond(&json!({"hookEventName": "SessionStart"}), &agy_env()).unwrap();
+    let instructions = reply["injectSteps"][0]["systemMessage"]["systemMessage"]
+        .as_str()
+        .unwrap();
+    assert!(instructions.contains("ctx search"));
+    assert!(instructions.contains("ctx read"));
+    assert!(instructions.contains("BypassSandbox: false"));
+    assert!(reply.get("hookSpecificOutput").is_none());
+
+    let pre_reply = respond(&json!({"hookEventName": "PreInvocation"}), &agy_env()).unwrap();
+    assert_eq!(pre_reply, reply);
+
+    let mut instructed = agy_env();
+    instructed.already_instructed = true;
+    assert!(respond(&json!({"hookEventName": "PreInvocation"}), &instructed).is_none());
+    assert!(respond(&json!({"hookEventName": "SessionStart"}), &instructed).is_some());
+}
+
+#[test]
+fn antigravity_hooks_leave_other_sessions_and_unsafe_rewrites_alone() {
+    let event = agy_shell("git log --oneline");
+    let mut env = agy_env();
+    env.in_polakapi_terminal = false;
+    assert!(respond(&event, &env).is_none());
+    env.in_polakapi_terminal = true;
+    env.config.enabled = false;
+    assert!(respond(&event, &env).is_none());
+    env.config.enabled = true;
+    env.cli = "claude".into();
+    assert!(respond(&event, &env).is_none());
+    env.cli = "agy".into();
+    env.config.clis.clear();
+    assert!(respond(&event, &env).is_none());
+    let mut daemon = event.clone();
+    daemon["toolCall"]["args"]["IsDaemon"] = json!(true);
+    assert!(respond(&daemon, &agy_env()).is_none());
+    let mut unsandboxed = event.clone();
+    unsandboxed["toolCall"]["args"]["BypassSandbox"] = json!(true);
+    assert!(respond(&unsandboxed, &agy_env()).is_none());
+    let mut file_tool = event.clone();
+    file_tool["toolCall"]["name"] = json!("read_file");
+    assert!(respond(&file_tool, &agy_env()).is_none());
+    for command in [
+        "git status",
+        "cd /tmp",
+        "export A=1",
+        "cat file > output",
+        "polakapi ctx list",
+    ] {
+        assert!(
+            respond(&agy_shell(command), &agy_env()).is_none(),
+            "{command}"
+        );
+    }
+    let mut malformed = event;
+    malformed["toolCall"]["args"] = json!({});
+    assert!(respond(&malformed, &agy_env()).is_none());
+}
+
+#[test]
+fn native_antigravity_payloads_identify_the_cli_and_exclude_other_surfaces() {
+    let mut event = agy_shell("git log");
+    assert_eq!(infer_cli(&event), "agy");
+    event["transcriptPath"] = json!(r"C:\Users\u\.gemini\antigravity-cli\brain\c\transcript.jsonl");
+    assert_eq!(infer_cli(&event), "agy");
+    for surface in ["antigravity", "antigravity-ide"] {
+        event["transcriptPath"] = json!(format!(
+            "/home/u/.gemini/{surface}/brain/c/transcript.jsonl"
+        ));
+        assert_ne!(infer_cli(&event), "agy");
     }
 }
 

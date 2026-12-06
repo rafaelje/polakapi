@@ -45,8 +45,8 @@
   --cli-color: var(--cli-cursor);
 }
 
-.pane-badge--gemini {
-  --cli-color: var(--cli-gemini);
+.pane-badge--agy {
+  --cli-color: var(--cli-agy);
 }
 
 /* Respawn menu items reuse .pane-menu-item; the cli-color tint comes from
@@ -56,7 +56,7 @@
 .pane-menu-item.pane-badge--codex,
 .pane-menu-item.pane-badge--opencode,
 .pane-menu-item.pane-badge--cursor,
-.pane-menu-item.pane-badge--gemini {
+.pane-menu-item.pane-badge--agy {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -74,7 +74,7 @@
 .pane-menu-item.pane-badge--codex.is-active,
 .pane-menu-item.pane-badge--opencode.is-active,
 .pane-menu-item.pane-badge--cursor.is-active,
-.pane-menu-item.pane-badge--gemini.is-active {
+.pane-menu-item.pane-badge--agy.is-active {
   background: color-mix(in srgb, var(--cli-color) 18%, transparent);
 }
 

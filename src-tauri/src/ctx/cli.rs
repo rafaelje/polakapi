@@ -203,6 +203,7 @@ mod tests {
                 ..Default::default()
             },
             bin: bin.to_string_lossy().into_owned(),
+            already_instructed: false,
         };
         let reply = crate::ctx::hook::respond(
             &serde_json::json!({

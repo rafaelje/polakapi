@@ -45,6 +45,19 @@ export async function loadWorkspaces(): Promise<WorkspacesState> {
   const store = await getStore();
   const value = await store.get<unknown>(STATE_KEY);
   if (!isWorkspacesState(value)) return createEmptyWorkspacesState();
+  for (const workspace of value.workspaces) {
+    for (const project of workspace.projects) {
+      for (const terminal of project.terminals ?? []) {
+        if (terminal.cliId === "gemini") terminal.cliId = "agy";
+      }
+      if (project.activeCliId === "gemini") project.activeCliId = "agy";
+    }
+  }
+  for (const template of value.layoutTemplates ?? []) {
+    for (const terminal of template.specs) {
+      if (terminal.cliId === "gemini") terminal.cliId = "agy";
+    }
+  }
   return value;
 }
 

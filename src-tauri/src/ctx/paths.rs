@@ -58,17 +58,64 @@ pub fn session_key(pty_id: &str, cli_session_id: Option<&str>) -> String {
 pub fn session_key_from_env() -> Option<String> {
     let pty_id = std::env::var("POLAKAPI_PTY_ID").ok()?;
     let session = std::env::var_os("POLAKAPI_DB_PATH")
-        .and_then(|db| crate::db::agent_session::current(std::path::Path::new(&db), &pty_id));
+        .and_then(|db| crate::db::agent_session::current(std::path::Path::new(&db), &pty_id))
+        .or_else(antigravity_conversation_from_env);
     Some(session_key(&pty_id, session.as_deref()))
 }
 
-/// The project a store belongs to: the terminal's directory when polakapi
-/// exported one, otherwise wherever this process runs.
+pub fn antigravity_conversation_from_env() -> Option<String> {
+    let raw = std::env::var("ANTIGRAVITY_SOURCE_METADATA").ok()?;
+    antigravity_conversation_from_metadata(&raw)
+}
+
+pub fn antigravity_conversation_from_metadata(raw: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(raw).ok()?;
+    value
+        .get("rootConversationId")
+        .or_else(|| value.get("conversationId"))
+        .or_else(|| value.pointer("/tool/conversationId"))
+        .and_then(serde_json::Value::as_str)
+        .filter(|id| is_safe_session(id))
+        .map(str::to_string)
+}
+
+/// The project a store belongs to: inside Antigravity's sandbox, the active
+/// conversation's workspace (which follows a `cd` in a shell pane before `agy`
+/// started); otherwise the terminal's exported directory or the process's cwd.
 pub fn project_dir_from_env() -> Option<PathBuf> {
+    if let Some(workspace) = antigravity_workspace_from_env() {
+        return Some(workspace);
+    }
     project_dir(
         std::env::var_os(PROJECT_DIR_ENV),
         std::env::current_dir().ok(),
     )
+}
+
+pub fn antigravity_workspace_cache_path(session: &str) -> Option<PathBuf> {
+    if !is_safe_session(session) {
+        return None;
+    }
+    Some(
+        std::env::temp_dir()
+            .join("polakapi")
+            .join("ctx-workspaces")
+            .join(session),
+    )
+}
+
+pub fn record_antigravity_workspace(session: &str, workspace: &Path) {
+    if let Some(path) = antigravity_workspace_cache_path(session) {
+        let _ = crate::ctx::install::write_atomically(&path, &workspace.to_string_lossy());
+    }
+}
+
+pub fn antigravity_workspace_from_env() -> Option<PathBuf> {
+    let session = antigravity_conversation_from_env()?;
+    let cache = antigravity_workspace_cache_path(&session)?;
+    let recorded = std::fs::read_to_string(cache).ok()?;
+    let dir = PathBuf::from(recorded.trim());
+    dir.is_dir().then_some(dir)
 }
 
 fn project_dir(exported: Option<std::ffi::OsString>, cwd: Option<PathBuf>) -> Option<PathBuf> {
@@ -381,6 +428,16 @@ mod tests {
         assert_eq!(
             session_key("pty-1", Some("session-a")),
             session_key("pty-2", Some("session-a"))
+        );
+        assert_eq!(
+            antigravity_conversation_from_metadata(
+                r#"{"conversationId":"sub-1","rootConversationId":"root-1"}"#
+            ),
+            Some("root-1".to_string())
+        );
+        assert_eq!(
+            antigravity_conversation_from_metadata(r#"{"conversationId":"../bad"}"#),
+            None
         );
     }
 

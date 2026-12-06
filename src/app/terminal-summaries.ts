@@ -94,7 +94,7 @@ const CLI_DESCRIPTIONS: Record<string, string> = {
   claude: "the Claude Code agent CLI",
   codex: "the OpenAI Codex agent CLI",
   cursor: "the Cursor agent CLI",
-  gemini: "the Gemini CLI agent",
+  agy: "the Antigravity CLI agent",
   opencode: "the OpenCode agent CLI",
 };
 

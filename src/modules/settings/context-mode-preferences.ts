@@ -8,7 +8,7 @@ import { emit, listen } from "@tauri-apps/api/event";
 // See docs/context-mode-plan.md. The enforcement each CLI can offer differs a
 // lot, which is why the toggles are per-CLI rather than one global switch.
 
-export type ContextModeCli = "claude" | "codex" | "opencode" | "cursor";
+export type ContextModeCli = "claude" | "codex" | "opencode" | "cursor" | "agy";
 
 /** Where the offloaded data lives. */
 export type ContextStorage =
@@ -41,6 +41,12 @@ export interface ContextModeCliInfo {
 
 export const CONTEXT_MODE_CLIS: readonly ContextModeCliInfo[] = [
   {
+    id: "agy",
+    label: "Antigravity",
+    enforcement:
+      "Installs SessionStart, PreInvocation, and PreToolUse hooks in ~/.gemini/config/hooks.json. Routes large sandboxed run_command output through polakapi and injects search instructions for new and resumed sessions.",
+  },
+  {
     id: "claude",
     label: "Claude Code",
     enforcement:
@@ -70,7 +76,7 @@ export const contextModeDefaults: ContextModePreferences = {
   enabled: false,
   // Nothing is switched on for the user: every CLI writes hooks into a global
   // settings file, so enabling one has to be their decision.
-  clis: { claude: false, codex: false, opencode: false, cursor: false },
+  clis: { claude: false, codex: false, opencode: false, cursor: false, agy: false },
   storage: "promote",
   promoteAfterSources: 20,
   bypassKb: 4,

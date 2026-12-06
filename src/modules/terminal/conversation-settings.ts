@@ -28,6 +28,7 @@ export interface AccessChoice {
 }
 
 const accessChoices: Record<ConversationAgent, AccessChoice[]> = {
+  agy: [],
   claude: [
     {
       id: "default",
