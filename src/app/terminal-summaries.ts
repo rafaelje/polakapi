@@ -157,7 +157,7 @@ export class TerminalSummaries {
       .map(({ paneId, cliId, label, summary, quick, pending, working, attention }) => ({
         paneId,
         projectId,
-        cliId,
+        cliId: resolveProfile(cliId).codeModeFor ?? cliId,
         label,
         summary: this.enabled ? (summary ?? quick) : null,
         provisional: this.enabled && summary === null && quick !== null,

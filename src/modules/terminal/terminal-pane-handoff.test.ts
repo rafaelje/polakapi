@@ -7,6 +7,7 @@ const pty = vi.hoisted(() => {
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   return {
     attach: vi.fn<() => Promise<{ data: string; offset: number }>>(),
+    spawn: vi.fn<() => Promise<string>>(),
     resize: vi.fn().mockResolvedValue(undefined),
     write: vi.fn().mockResolvedValue(undefined),
     kill: vi.fn().mockResolvedValue(undefined),
@@ -16,6 +17,7 @@ const clipboard = vi.hoisted(() => ({ writeText: vi.fn().mockResolvedValue(undef
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => clipboard);
 vi.mock("./pty-client", () => ({
   ptyAttach: pty.attach,
+  ptySpawn: pty.spawn,
   ptyResize: pty.resize,
   ptyWrite: pty.write,
   ptyKill: pty.kill,
@@ -65,6 +67,27 @@ afterEach(async () => {
   pty.resize.mockResolvedValue(undefined);
   clipboard.writeText.mockResolvedValue(undefined);
 });
+
+it.each(["claude", "codex"])(
+  "starts %s in Code Mode with its native CLI identity",
+  async (agent) => {
+    const terminal = pane();
+    vi.spyOn(term(terminal), "open").mockImplementation(() => {});
+    pty.spawn.mockResolvedValueOnce("new-pty");
+    await terminal.attach(document.createElement("div"), {
+      cliId: agent + "-code-mode",
+      command: agent,
+    });
+    expect(pty.spawn).toHaveBeenCalledWith(
+      expect.objectContaining({ command: agent, codeMode: true }),
+    );
+    terminal.setConversationAvailable(true);
+    expect(
+      terminal.el.querySelector(".pane-conversation")?.getAttribute("aria-label")?.toLowerCase(),
+    ).toBe(agent + " conversation");
+    expect(terminal.headerEl.querySelector(".pane-badge")?.textContent).toContain("Code Mode");
+  },
+);
 
 describe("TerminalPane streaming handoff with real xterm", () => {
   it("finishes all queued chunks before copying output and restoring an immediate exit snapshot", async () => {

@@ -12,6 +12,7 @@ use tauri::{AppHandle, Manager, State, Window};
 const MAX_WRITE_BYTES: usize = 256 * 1024;
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn pty_spawn(
     window: Window,
     store: State<'_, Arc<PtyStore>>,
@@ -20,9 +21,24 @@ pub fn pty_spawn(
     command: Option<String>,
     args: Option<Vec<String>>,
     cwd: Option<String>,
+    code_mode: Option<bool>,
 ) -> Result<String, String> {
     let app = window.app_handle().clone();
-    let id = spawn_session(app, (*store).clone(), cols, rows, command, args, cwd)?;
+    let size = PtySize {
+        cols,
+        rows,
+        pixel_width: 0,
+        pixel_height: 0,
+    };
+    let id = spawn_session(
+        app,
+        (*store).clone(),
+        size,
+        command,
+        args,
+        cwd,
+        code_mode.unwrap_or(false),
+    )?;
     store.set_owner(&id, window.label());
     Ok(id)
 }

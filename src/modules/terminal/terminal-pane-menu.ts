@@ -154,18 +154,29 @@ export function openCliRespawnMenu(opts: CliRespawnMenuOptions): PaneMenuHandle 
     window.removeEventListener("mousedown", onOutside, true);
     window.removeEventListener("keydown", onKey, true);
     window.removeEventListener("resize", dispose);
-    window.removeEventListener("scroll", dispose, true);
+    window.removeEventListener("scroll", onScroll, true);
   };
   const onOutside = (e: MouseEvent): void => {
     if (!popover.contains(e.target as Node)) dispose();
   };
   const onKey = (e: KeyboardEvent): void => {
-    if (e.key === "Escape") dispose();
+    if (e.key === "Escape") {
+      dispose();
+      opts.trigger.focus();
+    }
+  };
+  const onScroll = (event: Event): void => {
+    if (!(event.target instanceof Node && popover.contains(event.target))) dispose();
   };
 
   const current = opts.getCurrentCliId();
   const onSelect = (cliId: string): void => opts.onSelect(cliId);
-  for (const profile of ALL_PROFILES) {
+  for (const [index, profile] of ALL_PROFILES.entries()) {
+    if (profile.codeModeFor && !ALL_PROFILES[index - 1]?.codeModeFor) {
+      const separator = document.createElement("div");
+      separator.className = "pane-menu-separator";
+      popover.append(separator);
+    }
     popover.append(createRespawnItem(profile, current, dispose, onSelect));
   }
 
@@ -174,7 +185,8 @@ export function openCliRespawnMenu(opts: CliRespawnMenuOptions): PaneMenuHandle 
   window.addEventListener("mousedown", onOutside, true);
   window.addEventListener("keydown", onKey, true);
   window.addEventListener("resize", dispose);
-  window.addEventListener("scroll", dispose, true);
+  window.addEventListener("scroll", onScroll, true);
+  popover.querySelector<HTMLButtonElement>(".is-active")?.focus({ preventScroll: true });
 
   return { dispose };
 }
@@ -187,9 +199,13 @@ function createRespawnItem(
 ): HTMLButtonElement {
   const item = document.createElement("button");
   item.type = "button";
-  item.className = `pane-menu-item pane-badge--${profile.id}`;
+  const brand = profile.codeModeFor ?? profile.id;
+  item.className = `pane-menu-item pane-badge--${brand}`;
+  item.setAttribute("aria-pressed", String(profile.id === currentCliId));
   if (profile.id === currentCliId) item.classList.add("is-active");
-  setCliLabel(item, profile.id, profile.label);
+  setCliLabel(item, brand, profile.label, profile.description);
+  item.setAttribute("aria-label", profile.label);
+  if (profile.description) item.setAttribute("aria-description", profile.description);
   item.addEventListener("click", () => {
     dispose();
     if (profile.id === currentCliId) return;

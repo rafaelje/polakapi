@@ -1,5 +1,6 @@
 import { invoke } from "../../shared/tauri/invoke";
 import { ptyWrite } from "../terminal/pty-client";
+import { resolveProfile } from "../terminal/cli-registry";
 
 // Running a command inside one of the user's own terminals and reading back
 // what it printed, for the Telegram bot and the operator agent. Unlike
@@ -71,7 +72,7 @@ export async function listTerminals(
     .map((pane) => ({
       ptyId: pane.paneId,
       project: projectOrder[rank.get(pane.projectId) ?? 0],
-      cli: pane.cliId ?? "shell",
+      cli: resolveProfile(pane.cliId).codeModeFor ?? pane.cliId ?? "shell",
       cwd: cwd.get(pane.paneId) ?? pane.cwd ?? "",
       busy: busy.get(pane.paneId) ?? null,
     }));

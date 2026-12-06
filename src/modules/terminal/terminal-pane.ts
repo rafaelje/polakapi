@@ -162,8 +162,9 @@ export class TerminalPane {
   async attach(host: HTMLElement, opts?: PaneCreateOptions): Promise<void> {
     host.append(this.el);
     this.term.open(this.bodyEl);
-    if (opts?.cliId === "codex") {
-      this.codexTitle = opts.snapshot?.codexTitle ?? null;
+    const profile = resolveProfile(opts?.cliId);
+    if (profile.command === "codex") {
+      this.codexTitle = opts?.snapshot?.codexTitle ?? null;
       this.disposables.push(
         this.term.onTitleChange((title) => {
           this.codexTitle = title;
@@ -236,6 +237,7 @@ export class TerminalPane {
         command: opts?.command,
         args: opts?.args,
         cwd: opts?.cwd,
+        codeMode: !!profile.codeModeFor,
       });
     }
 
@@ -500,10 +502,10 @@ export class TerminalPane {
   }
 
   private updateCliBadge(cliId: string | undefined): void {
-    this.cliId = cliId;
     const profile = resolveProfile(cliId);
-    this.badgeEl.className = `pane-badge pane-badge--${profile.id}`;
-    setCliLabel(this.badgeEl, profile.id, profile.label);
+    this.cliId = profile.codeModeFor ?? profile.id;
+    this.badgeEl.className = `pane-badge pane-badge--${this.cliId}`;
+    setCliLabel(this.badgeEl, this.cliId, profile.label);
   }
 
   fit(): void {

@@ -109,6 +109,29 @@ describe("project toolbar", () => {
     expect(document.querySelector(".project-toolbar-popover")).toBeNull();
   });
 
+  it.each(["claude", "codex"])("selects the %s Code Mode launch profile", (agent) => {
+    const { handlers, pane } = mount();
+    pane.setActiveProject(project());
+    const trigger = document.querySelector<HTMLButtonElement>("#terminal-profile-menu")!;
+    const choice = () =>
+      document.querySelector<HTMLButtonElement>(`[data-cli-id="${agent}-code-mode"]`)!;
+    trigger.click();
+    choice().click();
+    expect(handlers.onSetActiveCli).toHaveBeenCalledWith(agent + "-code-mode");
+    expect(handlers.onAddTerminal).not.toHaveBeenCalled();
+    const start = document.querySelector<HTMLButtonElement>("#add-pane")!;
+    expect(start.textContent).toContain("Code Mode");
+    expect(start.querySelector(`.cli-logo--${agent}`)).not.toBeNull();
+    start.click();
+    expect(handlers.onAddTerminal).toHaveBeenCalledOnce();
+    trigger.click();
+    expect(choice().getAttribute("aria-checked")).toBe("true");
+    const ordinary = document.querySelector<HTMLButtonElement>(`[data-cli-id="${agent}"]`)!;
+    expect(ordinary.getAttribute("aria-checked")).toBe("false");
+    ordinary.click();
+    expect(start.textContent).not.toContain("Code Mode");
+  });
+
   it("closes menus with Escape and returns focus to the trigger", () => {
     const { pane } = mount();
     pane.setActiveProject(project());

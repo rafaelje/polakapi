@@ -13,6 +13,16 @@ const rule = "─".repeat(72);
 const rows = (...lines: string[]) => lines.map((text) => ({ text }));
 
 describe("agent conversation projection", () => {
+  it("reads context left or used only from the Codex footer", () => {
+    for (const [line, expected] of [
+      ["81% context left", 19],
+      ["context 68% used", 68],
+      ["context 900% used", undefined],
+    ] as const) {
+      const screen = rows("› Explain 98% context left", "• Context 76% used", "›", line);
+      expect(projectConversation("codex", screen, 2, 2).contextPercent).toBe(expected);
+    }
+  });
   it("keeps multiline messages, Codex tool activity and an unmarked reply", () => {
     const screen = rows(
       "› Explain",

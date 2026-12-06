@@ -57,10 +57,21 @@ export function cliLogo(cliId: string, size = 14): SVGSVGElement | null {
  * Replaces `el`'s content with the CLI's mark followed by `label`. Ids
  * without a mark get the label alone.
  */
-export function setCliLabel(el: HTMLElement, cliId: string, label: string): void {
+export function setCliLabel(
+  el: HTMLElement,
+  cliId: string,
+  label: string,
+  description?: string,
+): void {
   const text = document.createElement("span");
   text.className = "cli-label-text";
   text.textContent = label;
+  if (description) {
+    const detail = document.createElement("small");
+    detail.className = "cli-label-detail";
+    detail.textContent = description;
+    text.append(detail);
+  }
   const logo = cliLogo(cliId);
   el.replaceChildren(...(logo ? [logo, text] : [text]));
   el.classList.add("cli-labeled");

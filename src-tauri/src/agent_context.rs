@@ -1,4 +1,5 @@
 mod activity;
+mod context_usage;
 pub mod conversation;
 mod conversation_codex;
 pub mod conversation_defaults;
@@ -376,16 +377,20 @@ fn claude_head(path: &Path) -> Option<(Option<String>, u64)> {
         let Ok(event) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
-        if event.get("type").and_then(Value::as_str) != Some("assistant") {
-            continue;
+        if let Some(usage) = context_usage::ContextUsage::from_record(&event, false) {
+            tokens = usage.used.unwrap_or(0);
         }
-        if let Some(found) = event.pointer("/message/model").and_then(Value::as_str) {
-            model = Some(found.to_string());
-        }
-        if let Some(usage) = event.pointer("/message/usage") {
-            tokens = as_u64(usage.get("input_tokens"))
-                .saturating_add(as_u64(usage.get("cache_read_input_tokens")))
-                .saturating_add(as_u64(usage.get("cache_creation_input_tokens")));
+        if event["type"] == "assistant"
+            && event["isSidechain"] != true
+            && event["isMeta"] != true
+            && event["isApiErrorMessage"] != true
+        {
+            if let Some(found) = event["message"]["model"]
+                .as_str()
+                .filter(|s| !s.starts_with('<'))
+            {
+                model = Some(found.to_string());
+            }
         }
     }
     Some((model, tokens))
@@ -397,12 +402,6 @@ struct CodexHead {
     context_window: Option<u64>,
 }
 
-/// Codex reports `input_tokens` as the whole input including the cached part,
-/// so it is the window occupancy as-is. Matches `usage/codex_jsonl.rs`.
-///
-/// `model_context_window` is read straight from the rollout when codex writes
-/// it, which beats any table we could hardcode. Unverified against a real file:
-/// when the field is absent the limit stays unknown rather than being guessed.
 fn codex_head(path: &Path) -> Option<CodexHead> {
     use std::io::{BufRead, BufReader};
     let file = std::fs::File::open(path).ok()?;
@@ -421,32 +420,20 @@ fn codex_head(path: &Path) -> Option<CodexHead> {
             }
             continue;
         }
-        if event.get("type").and_then(Value::as_str) != Some("event_msg") {
-            continue;
+        if event["type"] == "event_msg" && event["payload"]["type"] == "token_count" {
+            let info = &event["payload"]["info"];
+            if let Some(found) = info["model"].as_str() {
+                head.model = Some(found.to_string());
+            }
+            if let Some(window) = info["model_context_window"].as_u64() {
+                head.context_window = Some(window);
+            }
         }
-        if event.pointer("/payload/type").and_then(Value::as_str) != Some("token_count") {
-            continue;
-        }
-        if let Some(found) = event.pointer("/payload/info/model").and_then(Value::as_str) {
-            head.model = Some(found.to_string());
-        }
-        if let Some(window) = event
-            .pointer("/payload/info/model_context_window")
-            .and_then(Value::as_u64)
-        {
-            head.context_window = Some(window);
-        }
-        if let Some(last) = event.pointer("/payload/info/last_token_usage") {
-            head.tokens = as_u64(last.get("input_tokens"));
+        if let Some(usage) = context_usage::ContextUsage::from_record(&event, true) {
+            head.tokens = usage.used.unwrap_or(0);
         }
     }
     Some(head)
-}
-
-fn as_u64(value: Option<&Value>) -> u64 {
-    value
-        .and_then(|v| v.as_u64().or_else(|| v.as_i64().map(|n| n.max(0) as u64)))
-        .unwrap_or(0)
 }
 
 /// Claude Code stores each project's transcripts in a directory named after the

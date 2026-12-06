@@ -1,6 +1,7 @@
 import { invoke } from "../../shared/tauri/invoke";
 import type { ConversationTurn } from "./conversation-screen";
 import type { ConversationSettings } from "./conversation-settings";
+import type { ContextUsage } from "./conversation-context";
 
 interface Cursor {
   sessionId: string;
@@ -12,6 +13,7 @@ interface Page {
   more: boolean;
   turns: ConversationTurn[];
   settings?: ConversationSettings;
+  context?: ContextUsage;
 }
 
 export class ConversationHistory {
@@ -19,6 +21,11 @@ export class ConversationHistory {
   private sourceTitle: string | null = null;
 
   private metadata: ConversationSettings = {};
+  private usage: ContextUsage | null = null;
+
+  get context(): ContextUsage | null {
+    return this.codexTitle && this.codexTitle() !== this.sourceTitle ? null : this.usage;
+  }
 
   get sessionKey(): string | null {
     return this.codexTitle ? this.codexTitle() : (this.cursor?.sessionId ?? null);
@@ -75,10 +82,13 @@ export class ConversationHistory {
       if (!this.isMounted()) return;
       const title = this.codexTitle?.() ?? null;
       if (title !== this.sourceTitle) {
+        const hadSession = this.cursor !== null;
         this.sourceTitle = title;
         this.cursor = null;
         this.saved = [];
         this.metadata = {};
+        this.usage = null;
+        if (hadSession && this.active) this.changed();
       }
       if (this.codexTitle && !title) return;
       const page = await invoke<Page | null>(
@@ -89,17 +99,20 @@ export class ConversationHistory {
       if ((this.codexTitle?.() ?? null) !== title) return;
       if (page) {
         this.cursor = page.cursor;
+        if (page.reset || page.context) this.usage = page.context ?? null;
         const hasSettings = !!page.settings && Object.keys(page.settings).length > 0;
         if (page.reset || hasSettings)
           this.metadata = { ...(page.reset ? {} : this.metadata), ...page.settings };
         if (page.reset || page.turns.length)
           this.saved = appendConversationEvents(page.reset ? [] : this.saved, page.turns);
         more = page.more;
-        if (this.active && (page.reset || page.turns.length || hasSettings)) this.changed();
+        if (this.active && (page.reset || page.turns.length || hasSettings || page.context))
+          this.changed();
       } else if (this.cursor) {
         this.cursor = null;
         this.saved = [];
         this.metadata = {};
+        this.usage = null;
         if (this.active) this.changed();
       }
     } catch {

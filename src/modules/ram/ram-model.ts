@@ -160,13 +160,14 @@ export function buildModel(
     const info = describe(terminal.ptyId);
     const fallbackCli = terminal.cli ? (CLI_ID_BY_PROGRAM[terminal.cli] ?? terminal.cli) : "shell";
     const cliId = info?.cliId ?? fallbackCli;
+    const profile = resolveProfile(cliId);
     const categories = emptyCategories();
     for (const entry of terminal.processes) categories[CATEGORY_OF[entry.kind]] += entry.bytes;
     for (const category of CATEGORY_ORDER) byCategory[category] += categories[category];
     return {
       ptyId: terminal.ptyId,
-      cliId,
-      cliLabel: resolveProfile(cliId).label,
+      cliId: profile.codeModeFor ?? cliId,
+      cliLabel: profile.label,
       projectName: info?.projectName ?? null,
       folder: folderName(terminal.cwd),
       title: info?.title ?? null,

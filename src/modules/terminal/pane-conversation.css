@@ -171,10 +171,65 @@
   cursor: pointer;
 }
 .conversation-toolbar .conversation-send {
-  margin-left: auto;
   flex: none;
   background: var(--text);
   color: var(--bg);
+}
+.conversation-context {
+  position: relative;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  margin-inline: auto 0.25em;
+  width: calc(28px * var(--conversation-scale, 1));
+  height: calc(28px * var(--conversation-scale, 1));
+  border-radius: 0.35em;
+  color: color-mix(in srgb, var(--text) 80%, var(--panel));
+  font-size: calc(12px * var(--conversation-scale, 1));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.conversation-context-ring {
+  --ring-color: currentColor;
+  width: 1.35em;
+  height: 1.35em;
+  border-radius: 50%;
+  background: conic-gradient(
+    var(--ring-color) var(--context-fill),
+    color-mix(in srgb, var(--text) 23%, var(--panel)) 0
+  );
+  mask: radial-gradient(farthest-side, transparent calc(100% - 0.23em), black calc(100% - 0.18em));
+}
+.conversation-context.is-high .conversation-context-ring {
+  --ring-color: var(--accent);
+}
+.conversation-context.is-unmeasured .conversation-context-ring {
+  border: 1.5px dashed currentColor;
+  opacity: 0.65;
+  background: none;
+  mask: none;
+}
+.conversation-context:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.conversation-context-tip {
+  position: absolute;
+  z-index: 2;
+  inset-inline-end: 0;
+  bottom: 100%;
+  width: max-content;
+  max-width: min(23em, 65cqi);
+  padding: 0.55em 0.8em;
+  border: 1px solid var(--border);
+  border-radius: 0.5em;
+  background: var(--bg);
+  color: var(--text);
+  white-space: normal;
+  visibility: hidden;
+}
+.conversation-context:not(.tip-dismissed):is(:hover, :focus-visible) .conversation-context-tip {
+  visibility: visible;
 }
 .conversation-toolbar .conversation-send svg {
   stroke-width: 2;
@@ -263,6 +318,14 @@
     display: none;
   }
 }
+@container conversation-compose (max-width: 21em) {
+  .conversation-pick-access .conversation-pick-chevron {
+    display: none;
+  }
+  .conversation-toolbar .conversation-pick {
+    padding-inline: 0.4em;
+  }
+}
 .conversation-toolbar button:disabled {
   opacity: 0.3;
   cursor: default;
@@ -277,6 +340,31 @@
 }
 .conversation-status:not(:empty) {
   margin: 0 calc(4px * var(--conversation-scale, 1)) calc(7px * var(--conversation-scale, 1));
+}
+.conversation-status.is-working {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+}
+.conversation-status.is-working::before {
+  content: "";
+  width: 1em;
+  height: 1em;
+  box-sizing: border-box;
+  border: 0.15em solid color-mix(in srgb, currentColor 24%, transparent);
+  border-top-color: currentColor;
+  border-right-color: currentColor;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .conversation-status.is-working::before {
+    animation: conversation-working-spin 800ms linear infinite;
+  }
+}
+@keyframes conversation-working-spin {
+  to {
+    transform: rotate(1turn);
+  }
 }
 .conversation-attachments {
   display: flex;

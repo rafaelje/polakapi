@@ -1,3 +1,5 @@
+use super::codex_tui;
+use crate::platform_command;
 use portable_pty::CommandBuilder;
 
 /// Markers a running Claude Code session sets for its own children. When
@@ -18,6 +20,31 @@ const CLAUDE_SESSION_MARKERS: &[&str] = &[
     "CLAUDE_PID",
     "CLAUDE_EFFORT",
 ];
+
+pub(super) fn terminal_command(
+    program: &platform_command::ResolvedProgram,
+    cli: Option<&str>,
+    mut args: Vec<String>,
+    code_mode: bool,
+) -> Result<(CommandBuilder, Vec<String>), String> {
+    if cli == Some("codex") {
+        if code_mode {
+            args.splice(
+                0..0,
+                [
+                    "-c".to_owned(),
+                    "features.code_mode.enabled=true".to_owned(),
+                ],
+            );
+        }
+        args = codex_tui::launch_args(args);
+    }
+    let mut cmd = platform_command::portable_command(program, &args, cli.is_some())?;
+    if code_mode && cli == Some("claude") {
+        cmd.env("CLAUDE_CODE_EXPERIMENTAL_CODE_MODE", "1");
+    }
+    Ok((cmd, args))
+}
 
 pub(super) fn configure_terminal_environment(cmd: &mut CommandBuilder) {
     cmd.env("TERM", "xterm-256color");
@@ -40,6 +67,37 @@ pub(super) fn configure_terminal_environment(cmd: &mut CommandBuilder) {
 mod tests {
     use super::*;
     use std::ffi::OsStr;
+
+    #[test]
+    fn code_mode_configures_only_the_selected_agent_process() {
+        let program = platform_command::resolve_program(std::env::current_exe().unwrap()).unwrap();
+        let key = "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE";
+        let (default_claude, _) =
+            terminal_command(&program, Some("claude"), vec![], false).unwrap();
+        let (claude, args) =
+            terminal_command(&program, Some("claude"), vec!["--continue".into()], true).unwrap();
+        assert_eq!(claude.get_env(key), Some(OsStr::new("1")));
+        assert_eq!(args, ["--continue"]);
+        let (codex, args) = terminal_command(
+            &program,
+            Some("codex"),
+            vec!["resume".into(), "--last".into()],
+            true,
+        )
+        .unwrap();
+        assert!(args.ends_with(&[
+            "-c".into(),
+            "features.code_mode.enabled=true".into(),
+            "resume".into(),
+            "--last".into()
+        ]));
+        assert_eq!(codex.get_env(key), default_claude.get_env(key));
+        let (_, args) = terminal_command(&program, Some("codex"), vec![], false).unwrap();
+        assert!(!args.iter().any(|arg| arg.starts_with("features.code_mode")));
+        let (shell, args) = terminal_command(&program, None, vec![], true).unwrap();
+        assert_eq!(shell.get_env(key), default_claude.get_env(key));
+        assert!(args.is_empty());
+    }
 
     #[test]
     fn terminals_do_not_inherit_a_parent_claude_session() {

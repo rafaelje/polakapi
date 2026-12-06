@@ -74,6 +74,7 @@ function createViewToggle(onSelect: (view: TerminalView) => void): {
     button.className = "project-toolbar-view-option";
     button.dataset.view = view;
     button.title = title;
+    button.setAttribute("aria-label", label);
     button.setAttribute("aria-pressed", String(view === "grid"));
     button.innerHTML = VIEW_ICONS[view];
     const text = document.createElement("span");
@@ -177,12 +178,14 @@ export function mountProjectPane(opts: ProjectPaneOptions): ProjectPaneHandle {
   host.classList.add("inactive");
 
   const setProfile = (cliId: string): void => {
-    currentCliId = resolveProfile(cliId).id;
+    const selected = resolveProfile(cliId);
+    currentCliId = selected.id;
     for (const profile of ALL_PROFILES) {
       splitControl.classList.remove(`pane-badge--${profile.id}`);
     }
-    splitControl.classList.add(`pane-badge--${currentCliId}`);
-    setCliLabel(startBtn, currentCliId, `Start ${profileLabel(currentCliId)}`);
+    const brand = selected.codeModeFor ?? selected.id;
+    splitControl.classList.add(`pane-badge--${brand}`);
+    setCliLabel(startBtn, brand, `Start ${profileLabel(currentCliId)}`);
     startBtn.title = `Start ${profileLabel(currentCliId)}`;
   };
 
@@ -201,9 +204,10 @@ export function mountProjectPane(opts: ProjectPaneOptions): ProjectPaneHandle {
       label: "Terminal type",
       align: "start",
       items: ALL_PROFILES.map(
-        (profile): ProjectToolbarMenuItem => ({
+        (profile, index): ProjectToolbarMenuItem => ({
           label: profileLabel(profile.id),
           profileId: profile.id,
+          separatorBefore: !!profile.codeModeFor && !ALL_PROFILES[index - 1]?.codeModeFor,
           checked: profile.id === currentCliId,
           onSelect: () => {
             if (profile.id === currentCliId) return;

@@ -72,3 +72,37 @@ it("applies settings-only pages, retains idle values and clears them on a sessio
     history.setActive(false);
   }
 });
+
+it("applies usage-only pages and keeps the reading scoped to its session", async () => {
+  vi.useFakeTimers();
+  const usage = { used: 4200, limit: 10000, estimated: false };
+  const page = { more: false, turns: [], reset: false, cursor: { sessionId: "first", offset: 1 } };
+  vi.mocked(invoke)
+    .mockReset()
+    .mockResolvedValueOnce({ ...page, reset: true })
+    .mockResolvedValueOnce({ ...page, context: usage })
+    .mockResolvedValueOnce(page)
+    .mockResolvedValue(null);
+  let title = "first";
+  const changed = vi.fn();
+  const history = new ConversationHistory(
+    "pty",
+    changed,
+    () => true,
+    () => title,
+  );
+  try {
+    history.setActive(true);
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(history.context).toEqual(usage);
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(history.context).toEqual(usage);
+    title = "second";
+    expect(history.context).toBeNull();
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(history.context).toBeNull();
+  } finally {
+    history.setActive(false);
+  }
+});

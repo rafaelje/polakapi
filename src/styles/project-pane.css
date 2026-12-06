@@ -1,4 +1,5 @@
 .project-pane {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   flex: 1 1 0;
@@ -220,13 +221,13 @@
   --menu-cli-color: var(--cli-gemini);
 }
 
-@media (max-width: 760px) {
+@container (max-width: 760px) {
   .project-toolbar-status {
     display: none;
   }
 }
 
-@media (max-width: 580px) {
+@container (max-width: 580px) {
   .project-pane-toolbar {
     padding-inline: 8px;
   }
@@ -238,6 +239,17 @@
   }
 
   .project-toolbar-process {
+    display: none;
+  }
+}
+
+@container (max-width: 440px) {
+  .project-pane-toolbar {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .project-toolbar-view-option span {
     display: none;
   }
 }

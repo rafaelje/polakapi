@@ -1,4 +1,5 @@
 import { setCliLabel } from "../shared/cli-logos";
+import { resolveProfile } from "../modules/terminal/cli-registry";
 
 export interface ProjectToolbarMenuItem {
   id?: string;
@@ -41,22 +42,26 @@ export function openProjectToolbarMenu(opts: ProjectToolbarMenuOptions): Project
     const button = document.createElement("button");
     button.type = "button";
     button.className = "pane-menu-item project-toolbar-menu-item";
-    if (item.profileId) setCliLabel(button, item.profileId, item.label);
-    else button.textContent = item.label;
     button.disabled = item.disabled === true;
     if (item.id) button.id = item.id;
     if (item.profileId) {
+      const profile = resolveProfile(item.profileId);
+      const brand = profile.codeModeFor ?? profile.id;
+      setCliLabel(button, brand, item.label, profile.description);
+      button.setAttribute("aria-label", item.label);
+      if (profile.description) button.setAttribute("aria-description", profile.description);
       button.dataset.cliId = item.profileId;
-      button.classList.add(`project-toolbar-profile--${item.profileId}`);
+      button.classList.add(`project-toolbar-profile--${brand}`);
       button.setAttribute("role", "menuitemradio");
       button.setAttribute("aria-checked", String(item.checked === true));
       button.classList.toggle("is-active", item.checked === true);
     } else {
+      button.textContent = item.label;
       button.setAttribute("role", "menuitem");
     }
     button.addEventListener("click", () => {
       if (button.disabled) return;
-      handle.dispose();
+      handle.dispose(!!item.profileId);
       item.onSelect();
     });
     buttons.push(button);
@@ -90,7 +95,9 @@ export function openProjectToolbarMenu(opts: ProjectToolbarMenuOptions): Project
     else if (event.key === "ArrowUp") next = (current - 1 + enabled.length) % enabled.length;
     enabled[next]?.focus();
   };
-  const onViewportChange = (): void => handle.dispose();
+  const onViewportChange = (event: Event): void => {
+    if (!(event.target instanceof Node && menu.contains(event.target))) handle.dispose();
+  };
 
   document.addEventListener("mousedown", onOutside, true);
   window.addEventListener("keydown", onKey);

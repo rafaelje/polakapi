@@ -71,6 +71,46 @@ async function fixture(
 }
 
 describe("tab conversations", () => {
+  it("shows the latest measurement beside Send, including estimated and unknown windows", async () => {
+    const page = {
+      cursor: { sessionId: "context", offset: 1 },
+      reset: true,
+      turns: [],
+      more: false,
+    };
+    const usage: { used: number | null; limit: number | null; estimated: boolean } = {
+      used: 84_000,
+      limit: 200_000,
+      estimated: true,
+    };
+    await vi.mocked(invoke).withImplementation(
+      (command) =>
+        Promise.resolve(
+          command === "agent_conversation" ? { ...page, context: { ...usage } } : null,
+        ),
+      async () => {
+        const f = await fixture("claude");
+        const meter = f.pane.querySelector<HTMLElement>(".conversation-context")!;
+        expect(meter.nextElementSibling?.className).toBe("conversation-send");
+        await vi.waitFor(() => expect(meter.getAttribute("aria-valuenow")).toBe("42"));
+        expect(meter.getAttribute("aria-valuetext")).toContain("84,000 of about 200,000");
+        const tip = meter.querySelector<HTMLElement>(".conversation-context-tip")!;
+        expect(tip.textContent).toContain("≈42% context used");
+        expect(meter.textContent).toBe(tip.textContent);
+        meter.focus();
+        f.key(meter, "Escape", {});
+        expect(meter.classList.contains("tip-dismissed")).toBe(true);
+        usage.limit = null;
+        f.chat.outputChanged();
+        await vi.waitFor(() => expect(tip.textContent).toContain("Window size unavailable"));
+        expect(tip.textContent).toContain("84,000 tokens used");
+        expect(meter.hasAttribute("aria-valuenow")).toBe(false);
+        usage.used = null;
+        f.chat.outputChanged();
+        await vi.waitFor(() => expect(meter.getAttribute("aria-label")).toContain("Waiting"));
+      },
+    );
+  });
   it.each(["claude", "codex"] as const)(
     "streams %s text after a recorded tool and replaces it with the formatted reply",
     async (agent) => {
@@ -319,9 +359,11 @@ describe("tab conversations", () => {
     const status = () => f.pane.querySelector(".conversation-status")?.textContent;
     applyAgentEvents([{ ptyId: f.ptyId, kind: "started" }]);
     await vi.waitFor(() => expect(status()).toBe("Working…"));
+    expect(f.pane.querySelector(".conversation-status.is-working")).not.toBeNull();
     applyAgentEvents([{ ptyId: `${f.ptyId}:subagent:a`, kind: "finished" }]);
     applyAgentEvents([{ ptyId: f.ptyId, kind: "finished" }]);
     await vi.waitFor(() => expect(status()).toBe(""));
+    expect(f.pane.querySelector(".conversation-status.is-working")).toBeNull();
     applyAgentEvents([{ ptyId: f.ptyId, kind: "started" }]);
     await vi.waitFor(() => expect(status()).toBe("Working…"));
     const now = Date.now();
