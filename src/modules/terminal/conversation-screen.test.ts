@@ -23,6 +23,26 @@ describe("agent conversation projection", () => {
       expect(projectConversation("codex", screen, 2, 2).contextPercent).toBe(expected);
     }
   });
+  it("keeps the native footer measurement while editing a Codex draft", () => {
+    const draft = rows("› Check context 75% used", "  context 99% used", "  81% context left");
+    expect(projectConversation("codex", draft, 1, 8)).toMatchObject({
+      input: "terminal-draft",
+      contextPercent: 19,
+    });
+    draft[2].text = "  gpt-5.4 · context 42% used";
+    expect(projectConversation("codex", draft, 0, 3).contextPercent).toBe(42);
+    for (const last of ["? for shortcuts", "explain 81% context left"]) {
+      draft[2].text = last;
+      expect(projectConversation("codex", draft, 0, 3).contextPercent).toBeUndefined();
+    }
+    draft[2] = { text: "context 88% used" };
+    expect(projectConversation("codex", draft, 2, 10).contextPercent).toBeUndefined();
+    expect(
+      projectConversation("codex", [...draft.slice(0, 2), { ...draft[2], wrapped: true }], 0, 3)
+        .contextPercent,
+    ).toBeUndefined();
+  });
+
   it("keeps multiline messages, Codex tool activity and an unmarked reply", () => {
     const screen = rows(
       "› Explain",

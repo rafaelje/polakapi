@@ -266,7 +266,10 @@ export function projectConversation(
     .filter((row) => !row.wrapped)
     .map((row) => row.text);
   const footer = footerSettings(agent, footerLines);
-  const contextPercent = agent === "codex" ? codexContextPercent(footerLines) : undefined;
+  const contextPercent =
+    agent === "codex"
+      ? codexContextPercent(rows, box.prompt, input === "terminal-draft" ? cursorRow : undefined)
+      : undefined;
   for (const turn of turns) turn.text = turn.text.replace(/[^\S\n]+$/gm, "");
   const messages = turns.filter((turn) => turn.text.trim().length > 0);
   return {
@@ -283,13 +286,30 @@ export function projectConversation(
   };
 }
 
-function codexContextPercent(lines: string[]): number | undefined {
-  for (const line of lines) {
-    const match =
-      /\b(\d{1,3})%\s+context\s+(left|used)\b|\bcontext\s+(\d{1,3})%\s+(left|used)\b/i.exec(line);
-    if (!match) continue;
-    const value = Number(match[1] ?? match[3]);
-    if (value <= 100) return (match[2] ?? match[4]).toLowerCase() === "left" ? 100 - value : value;
+function codexContextPercent(
+  rows: readonly Row[],
+  prompt: number,
+  draftCursor?: number,
+): number | undefined {
+  const floor = Math.max(prompt, draftCursor ?? prompt);
+  for (let i = rows.length - 1; i > floor; i--) {
+    const row = rows[i];
+    if (!row.text.trim()) continue;
+    if (!row.wrapped) {
+      const fields =
+        draftCursor === undefined ? [row.text] : row.text.trim().split(/\s*[·│|•]\s*|\s{2,}/);
+      for (const field of fields) {
+        const match =
+          /\b(\d{1,3})%\s+context\s+(left|used)\b|\bcontext\s+(\d{1,3})%\s+(left|used)\b/i.exec(
+            field,
+          );
+        if (!match || (draftCursor !== undefined && match[0] !== field)) continue;
+        const value = Number(match[1] ?? match[3]);
+        if (value <= 100)
+          return (match[2] ?? match[4]).toLowerCase() === "left" ? 100 - value : value;
+      }
+    }
+    if (draftCursor !== undefined) break; // Earlier rows can be multiline draft text.
   }
   return undefined;
 }
